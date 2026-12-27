@@ -101,16 +101,30 @@ Le lecteur d'échanges se rejoue sans vidéo avec `events.follow_ball` puis `eve
 (`nitomatch.sports.table_tennis`), à partir de `cache.load(dossier)` et de `ball.npz`.
 C'est la base du niveau rapide.
 
-## Ce qui n'est PAS sur cette branche
+## Récupérer les vidéos et les données
 
-Ces fichiers sont restés sur le premier ordinateur, dans `~/nitomatch-rapide/labo` :
+Elles sont dans la release publique et **temporaire** `test-data-v1` du fork (1,7 Go), à supprimer une fois
+le travail terminé. Il faut GitHub CLI connecté (`gh auth login`), puis, depuis ce dépôt :
 
-- `verite-gagnants.json` (211 points) et `verite-coups.json` (204 coups) ;
-- `ev/` : balle et joueurs enregistrés des trois matchs, et deux extraits vidéo ;
-- `taux.py`, `calc.py` et les autres scripts de mesure.
+```powershell
+powershell -ExecutionPolicy Bypass -File handoff\restaurer.ps1
+```
 
-Le fork est public et ces données viennent de vrais matchs. Pour coder le prototype, il faut les copier
-en privé. Pour rédiger l'issue, cette note suffit.
+Le script télécharge, vérifie et range sans rien écraser :
+
+- `~/nitomatch/data/table_tennis` : les trois matchs, vidéo et analyse ;
+- `~/nitomatch-rapide/labo` : annotations (`verite-gagnants.json`, `verite-coups.json`), détections
+  enregistrées (`ev/`), scripts de mesure, dossiers `coups` et `gagnants` ;
+- `~/nitomatch-rapide/pr` et `issues` : textes et visuels.
+
+| Match | Dossier | Nom dans les scripts |
+|---|---|---|
+| 1 | `32838f1f99c8` | `m14` |
+| 2 | `e27af07377f4` | `m11` |
+| 3 | `49ffa71c5385` | `m13` |
+
+Non fournis, car recalculables : vidéos produites par l'application, images extraites, tableaux `.npy`.
+Noms de fichiers, prénom et dates de tournage ont été retirés. Ne jamais mettre ces données dans un commit.
 
 ## État des autres travaux
 
@@ -119,9 +133,9 @@ en privé. Pour rédiger l'issue, cette note suffit.
 - Fork `yluom/nitomatch` : brouillons 1 à 9. Le 9 (`fix/table-tennis-strokes`) attend une relecture et un
   essai dans l'application.
 - Gagnant des points : le modèle qui lit le tableau est dans la release `table-tennis-board-v1` du fork.
-  **Son code n'est pas poussé** : il est seulement sur le premier ordinateur. Reste à créer
-  `feat/table-tennis-score-board` à partir de la branche des coups, puis à remesurer les trois matchs.
-- Textes des PR #92 à #96 mettant les taux en premier : prêts sur le premier ordinateur, pas en ligne
+  Son code est sur `feat/table-tennis-score-board`, avec sa propre note `HANDOVER.md`. Reste à remesurer
+  les trois matchs sur cette branche, puis à ouvrir un brouillon sur le fork.
+- Textes des PR #92 à #96 mettant les taux en premier : dans `~/nitomatch-rapide/pr/taux/nito`, pas en ligne
   chez le mainteneur, en attente d'accord.
 
 ## Règles de travail
