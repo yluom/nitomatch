@@ -24,6 +24,9 @@ GAMES_TO_WIN = (1, 2, 3, 4)
 # a lost ball or a change of ends takes any time
 PAUSE_S, PAUSE_SPREAD, RALLY_S = 10.0, 0.45, 3.0
 ANY_PAUSE, ANY_PAUSE_S = 0.07, 120.0
+# what a point put back costs, its winner free. Dearer, winners read well are changed instead; with the umpire's board
+# read, that does not happen, and cheaper would only put back points nobody played
+MISSED, MISSED_BOARD = 2.4, 3.2
 MISSED_KNOWN = 6  # points in a row that may be put back when the final score is known, or the umpire's board read
 # what the umpire's board shows: the score, sometimes the one before the last point, seldom something else. A mistake
 # lasts until the umpire mends it, so only its beginning is unlikely
@@ -286,7 +289,7 @@ def decode(
     clues: list[Clue],
     fmt: Format,
     start: list[Score] | None = None,
-    missed_cost: float = 3.2,
+    missed_cost: float | None = None,
     max_missed: int = 3,
     keep: int = 500,
     margin: float = 25.0,
@@ -294,9 +297,11 @@ def decode(
     board: list[Shown] | None = None,
 ) -> Decoded:
     """The most likely winners of the rallies seen (beam search over the scores). `missed_cost`: per point put back,
-    its winner free. `known`: the final scores of the video's first games, as many as the owner gave. `board`: what
-    the umpire's board showed before each rally ended, then after the last one."""
+    its winner free (without: `MISSED`, or `MISSED_BOARD`). `known`: the final scores of the video's first games, as many
+    as the owner gave. `board`: what the umpire's board showed before each rally ended, then after the last one."""
     starts = start or started(fmt)
+    if missed_cost is None:
+        missed_cost = MISSED_BOARD if board else MISSED
     if len({s.flipped for s in starts}) == 2 and any(c.swapped is not None for c in clues):
         # who stands where is told against the first point: each way of starting is decoded for itself
         got = [decode(clues, fmt, [s for s in starts if s.flipped == f], missed_cost, max_missed, keep, margin, known,

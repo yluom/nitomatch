@@ -8,6 +8,12 @@ Notable changes, newest first. The format follows
 
 ### Added
 
+- **Table tennis: steadier winners.** Who won a point could change with half a pixel on the ball. The ball is now read
+  five times, each time moved a little, and the winner is the one most readings give. Without an umpire's board, 73 points
+  in a hundred go to the right player instead of 71, and 12 of the points shown without a doubt are wrong instead of 15
+  (average of 32 measures on three matches). It adds about a minute and a half to the analysis of a 25-minute match. A match
+  already analysed is read again when it is analysed again. See `docs/table-tennis.md`.
+
 - **Table tennis: the umpire's board is read.** When a score board is in the picture, it is found by itself, read all
   along the match, and helps to tell who won each point: 191 winners of 197 right on three matches instead of 161,
   59 of 62 instead of 54 on the one kept aside to check. It is weighed with the rallies, the serves and the rules, so

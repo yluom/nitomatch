@@ -53,6 +53,7 @@ In the app, under **Table tennis** (`/table-tennis`):
 | Between points | `ready.py` | The ball knocked back to the server goes over the net like a serve. A rally of one or two strokes is left out when the two players stand straighter than they do in the long rallies of the same video; one of which little was seen counts only when they are ready to play. |
 | Points | `events.py`, `ending.py` | Whoever hit the last ball that bounced on the other half won the rally, whatever came next. But that last ball is the hardest to see, so six endings are played out from the last bounce read (left alone; given back in the net, out, or good; or that bounce was none: the ball was in the net or out) and compared with the ball seen. Their gap gives how sure the winner is. |
 | The umpire's board | `board.py` | When it is in the picture (a flip board, a lit one, a banner), it is found without a click: two numbers side by side, or one above the other, that go up as a score does. On a television's banner, a player's games and points are told apart from the score. When two places look as good as one another, none is read. They are read twice a second by a small network taught only on numbers drawn in the kind of fonts boards use, heavy and narrow, or in seven segments (`board_train.py`; without its weights no board is looked for). It is a clue, not the truth: a player hides it, the umpire is late, or gives a point to the wrong player and mends it later. |
+| Votes | `votes.py` | A bounce seen half a pixel away may give the point to the other player. So the ball is read five times, moved each time by about what its place may be wrong by. A rally is kept when most readings have it, and won by the player they agree on; the more they agree, the surer the winner. |
 | Score | `scoring.py`, `who.py` | The rules, and a search of the most likely sequence of winners from what each rally says: who won it, which end served, which outfit stands at which end. A point the video does not show can be put back where the pause was long enough for it, a let or a rally of the warm-up left out; the owner's corrections are kept. |
 | Strokes | `shots.py` | The side, from the body rather than from the ball, which is seen beside a player when it is in front of them: a forehand is prepared with the racket's shoulder drawn back and swung with the forearm pointing outwards, a backhand with that shoulder ahead and the forearm across the body. They are looked at during the quarter of a second before the contact: at the contact itself a fast forehand has already crossed the body. The racket hand is read from all the strokes. Then the kind, from the hand and the flight: the hand climbs through a topspin or a flick and stays level in a push or a block; the speed, how hard the ball dives, where and how soon after its bounce it was hit tell the rest. A stroke of which neither was seen well stays a "stroke". |
 | Statistics, advice | `stats.py`, `advice.py` | Below. |
@@ -172,6 +173,23 @@ show the same model of board, its numbers nine pixels tall: another one has only
 are not square, and these figures are read with the true proportions: with the numbers stretched as they are stored,
 187 winners and 10 games are right. Looking for the board and reading it takes a few minutes of processor for a match
 of twenty-five minutes.
+
+The figures without the board were too good: they hold on the very detections the settings were chosen on. The same
+matches were detected again on another computer, and the ball of both detections was then moved by a third of a pixel,
+sixteen times each, before anything was read. Out of the 211 points played, missed ones included, as an average of these
+32 measures:
+
+| | One reading | Five readings and their vote |
+|---|---|---|
+| No board: points given to the right player | 71 % (from 62 to 78) | 73 % (from 68 to 79), better in 26 measures, worse in 3 |
+| No board, match 3: the same | 63 % | 64 %, within the noise |
+| No board: wrong player, of the points shown without a doubt | 15 % | 12 %, better in 30, worse in 2 |
+| No board: points shown with the right score | 53 % | 55 %, within the noise |
+| Board read: points given to the right player | 90 % | 91 %, better in 24, worse in 7 |
+
+A change that moves one measure by a few points proves nothing by itself. To test a vote, move the ball first and vote
+around it: a vote around the ball as it was detected starts from a better place than the single reading it is compared
+with. Reading five times adds about a minute and a half to the analysis of a match of twenty-five minutes.
 
 So seven real points in ten are there with the right winner (with the RF-DETR detector of people, 41 and 39 winners
 instead of 43 and 43: two in three). The settings were chosen on these videos: another one may

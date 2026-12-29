@@ -27,7 +27,7 @@ from nitobad.cancel import checkpoint
 from nitobad.outputs import whole
 from nitobad.video import drop_cuts, probe, read_frame
 
-from . import advice, board, cache, events, shots, stats, who
+from . import advice, board, cache, events, shots, stats, votes, who
 from .camera import Camera, orient
 from .detect import detect_video, work_scale
 from .players import follow
@@ -36,7 +36,7 @@ from .scoring import Clue, Format, Score, decode, started
 from .table import BALL_R, LENGTH, NET_H, WIDTH, Table, zone
 
 Progress = Callable[[str, float], None]
-VERSION = 5  # of the events cache
+VERSION = 6  # of the events cache
 BOARD_SURE = 0.95  # of who won a point, when the umpire's board says so too
 FORMAT_VERSION = "1.0"  # of match.json: a minor change only adds fields
 SIDES = ("A", "B")
@@ -157,8 +157,7 @@ def read_video(video: Path, out_dir: Path, job: TableTennisSettings, progress: P
     progress("track", 0.3)
     checkpoint()
     reach = events.reach_px(cam, seen.fps)
-    parts, zone = events.follow_ball(seen, cam, reach)
-    got_rallies = events.rallies(parts, zone, seen.ball, pl, cam, seen.fps, reach)
+    parts, got_rallies = votes.rallies(seen, pl, cam, reach)
     ball, ok = np.full((seen.n, 2), np.nan, np.float32), np.zeros(seen.n, bool)
     for s in parts:
         ball[s.f0 : s.f1], ok[s.f0 : s.f1] = s.track.xy, s.track.seen
