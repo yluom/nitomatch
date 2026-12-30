@@ -15,13 +15,17 @@ from __future__ import annotations
 import numpy as np
 
 from . import footwork
-from .table import DEPTHS, LANES, LENGTH
+from .table import DEPTHS, LANES, LENGTH, LENGTHS
 
 PHASES = ("serve_attack", "receive_attack", "rally")
-LENGTHS = (("1-2", 1, 2), ("3-4", 3, 4), ("5-7", 5, 7), ("8+", 8, 10**6))
+RALLIES = (("1-2", 1, 2), ("3-4", 3, 4), ("5-7", 5, 7), ("8+", 8, 10**6))
 MOMENTS = ("start", "middle", "end")  # of a game: before 5 points, 5 to 8, from 9 on (the leader's points)
 STROKES = ("forehand", "backhand")
 ERRORS = ("net", "out", "missed", "serve_fault")
+ATTACKS = ("topspin", "smash", "flick", "drive")
+# over the net, metres: a ball under the first is low, over the second it is high. One ball is known within 6 cm or so
+LOW_M, HIGH_M = 0.10, 0.20
+HEIGHTS = ("low", "middle", "high")
 
 
 def ratio(num: int, den: int) -> dict:
@@ -54,6 +58,23 @@ def _grid() -> dict:
     return {d: {ln: {"n": 0, "won": 0} for ln in LANES} for d in DEPTHS}
 
 
+def _followed() -> dict:
+    return {"n": 0, "won": 0, "answered": 0, "attacked": 0}
+
+
+def _follow(cell: dict, won: bool, answer: dict | None) -> None:
+    """Counts a ball, and what became of it: the point, and whether the opponent attacked it."""
+    cell["n"] += 1
+    cell["won"] += int(won)
+    if answer is not None:
+        cell["answered"] += 1
+        cell["attacked"] += int(answer.get("kind") in ATTACKS)
+
+
+def _height(v: float) -> str:
+    return HEIGHTS[0] if v < LOW_M else HEIGHTS[1] if v < HIGH_M else HEIGHTS[2]
+
+
 def _streak(points: list[dict], side: int) -> int:
     best = run = 0
     for p in points:
@@ -75,7 +96,7 @@ def compute(points: list[dict], players=None, fps: float = 50.0) -> dict:
         "rally_max": max(lengths) if lengths else None,
         "seconds_mean": _mean(seconds, 1)["value"],
         "play_share": None,
-        "lengths": {name: sum(1 for n in lengths if a <= n <= b) for name, a, b in LENGTHS},
+        "lengths": {name: sum(1 for n in lengths if a <= n <= b) for name, a, b in RALLIES},
         "within_four": ratio(sum(1 for n in lengths if n <= 4), len(lengths)),
     }
     if played and played[-1]["t1"] > played[0]["t0"]:
@@ -90,10 +111,10 @@ def _side(played: list[dict], side: int, players, fps: float) -> dict:
     known = [p for p in played if p.get("strokes") and p.get("server") in (0, 1)]
 
     phases = {name: {"won": 0, "lost": 0} for name in PHASES}
-    lengths = {name: {"won": 0, "n": 0} for name, _, _ in LENGTHS}
+    lengths = {name: {"won": 0, "n": 0} for name, _, _ in RALLIES}
     for p in known:
         phases[phase(p["strokes"], p["server"] == side)]["won" if p["winner"] == side else "lost"] += 1
-        for name, a, b in LENGTHS:
+        for name, a, b in RALLIES:
             if a <= p["strokes"] <= b:
                 lengths[name]["n"] += 1
                 lengths[name]["won"] += int(p["winner"] == side)
@@ -120,6 +141,9 @@ def _side(played: list[dict], side: int, players, fps: float) -> dict:
     returned = {"n": 0, "failed": 0}
     direct = {"n": 0, "won": 0}
     long_faced = {"n": 0, "attacked": 0}
+    placed_at = {name: {k: _followed() for k in LENGTHS} for name in ("serve", "receive")}
+    over: dict[str, list[float]] = {"receive": [], "push": []}
+    over_at = {name: {k: _followed() for k in HEIGHTS} for name in over}
     for p in played:
         hits = p.get("hits") or []
         last = hits[-1] if hits else None
@@ -141,7 +165,7 @@ def _side(played: list[dict], side: int, players, fps: float) -> dict:
                     answer = hits[i + 1] if i + 1 < len(hits) else None
                     if answer is not None and answer.get("speed_kmh"):
                         long_faced["n"] += 1
-                        long_faced["attacked"] += int(answer.get("kind") in ("topspin", "smash", "flick", "drive"))
+                        long_faced["attacked"] += int(answer.get("kind") in ATTACKS)
                 continue
             kind = h.get("kind") or "stroke"
             kinds[kind] = kinds.get(kind, 0) + 1
@@ -152,8 +176,19 @@ def _side(played: list[dict], side: int, players, fps: float) -> dict:
                 cell = (serve_grid if h["n"] == 1 else rally_grid)[place["depth"]][place["lane"]]
                 cell["n"] += 1
                 cell["won"] += int(p["winner"] == side)
+            answer = hits[i + 1] if i + 1 < len(hits) else None
+            won_it = p["winner"] == side
+            # when the score and the strokes do not agree on who served, neither the serve nor the return is told
+            agreed = p.get("server") is None or (p["server"] == side) == (h["n"] == 1)
+            if place and place.get("length") and h["n"] <= 2 and agreed:
+                _follow(placed_at["serve" if h["n"] == 1 else "receive"][place["length"]], won_it, answer)
             if h["n"] == 1:
                 continue
+            if h.get("net_clearance_m") is not None and place:
+                for name, is_one in (("receive", h["n"] == 2 and agreed), ("push", kind == "push")):
+                    if is_one:
+                        over[name].append(h["net_clearance_m"])
+                        _follow(over_at[name][_height(h["net_clearance_m"])], won_it, answer)
             if h.get("net_clearance_m") is not None and place:
                 clear.append(h["net_clearance_m"])
             if h.get("pos"):
@@ -216,6 +251,12 @@ def _side(played: list[dict], side: int, players, fps: float) -> dict:
         "rally_long": ratio(sum(c["n"] for c in rally_grid["long"].values()), placed),
         "rally_middle": ratio(sum(row["middle"]["n"] for row in rally_grid.values()), placed),
         "net_clearance": _mean(clear),
+        "serve_lengths": placed_at["serve"],
+        "receive_lengths": placed_at["receive"],
+        "heights": {
+            k: {"value": round(float(np.median(v)), 2) if v else None, "n": len(v), "at": over_at[k]}
+            for k, v in over.items()
+        },
         "behind_table": _mean(behind),
         "footwork": footwork.summary(samples),
         "run_per_point": _mean(run),

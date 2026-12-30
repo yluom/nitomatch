@@ -66,6 +66,7 @@ class Event:
     hidden: bool = False  # nobody saw it: the laws of the game put it there
     played: bool = False  # ... while the players were seen playing on (going.py)
     tail: float | None = None  # of the last bounce, -1..1: whether the ball seen next left it as a ball does
+    again: np.ndarray | None = None  # of a bounce: where it would come down again if nobody hit it (second.py)
 
 
 @dataclass

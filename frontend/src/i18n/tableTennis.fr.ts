@@ -354,6 +354,17 @@ export default {
       missed: 'Balles manquées',
       serve_fault: 'Services manqués',
     },
+    serveLengths: 'La longueur des services',
+    receiveLengths: 'La longueur des remises',
+    ballLength: { short: 'Court', two_bounces: 'Deux rebonds', neutral: 'Neutre', long: 'Long' },
+    ballLengthHelp:
+      'Le deuxième rebond est celui que la balle aurait fait si personne ne l’avait touchée. Il est estimé, souvent à 20 cm près. « Deux rebonds » (à 10 cm du bord au plus) est donc la catégorie la moins sûre : environ deux balles sur cinq sont bien rangées. L’ensemble compte, pas une balle isolée.',
+    attacked: '{a} · attaque adverse ensuite · {b}',
+    heights: 'La hauteur au-dessus du filet',
+    height: { receive: 'Remises, hauteur habituelle', push: 'Poussettes, hauteur habituelle' },
+    high: { receive: 'Remises hautes (plus de 20 cm)', push: 'Poussettes hautes (plus de 20 cm)' },
+    heightsHelp:
+      'La hauteur d’une balle est connue à 6 cm près environ : l’ensemble compte, pas une balle isolée. Une remise poussée est comptée dans les deux.',
     shots: 'Les frappes',
     shot: 'Coup',
     spin: { topspin: 'Balles liftées', backspin: 'Balles coupées' },

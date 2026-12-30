@@ -64,6 +64,7 @@ In the app, under **Table tennis** (`/table-tennis`):
 | Where the ball is shown | `whereabouts.py` | The track the reading starts from is a draft: it may go from our ball to another one within reach of a smash. Once the flights are read, the ball is what was seen beside them. Where nothing was, it was hidden: its place comes from the flight, and `tracks.npz` marks it `ball_guessed`, never `ball_seen`. Away from a well read flight nothing is made up: a move no ball can make, slow before and slow after, cuts the draft, and of two pieces that cannot be one ball the better one is kept, unless the other one falls as a ball in the air does (a serve's toss, say). Before a serve, the end of the toss is often hidden by the server: the fall seen is prolonged up to the stroke, and marked `ball_guessed` too. |
 | Score | `scoring.py`, `who.py` | The rules, and a search of the most likely sequence of winners from what each rally says: who won it, which end served, which outfit stands at which end. A point the video does not show can be put back where the pause was long enough for it, a let or a rally of the warm-up left out; the owner's corrections are kept. |
 | Strokes | `shots.py` | The side, from the body rather than from the ball, which is seen beside a player when it is in front of them: a forehand is prepared with the racket's shoulder drawn back and swung with the forearm pointing outwards, a backhand with that shoulder ahead and the forearm across the body. They are looked at during the quarter of a second before the contact: at the contact itself a fast forehand has already crossed the body. The racket hand is read from all the strokes. Then the kind, from the hand and the flight: the hand climbs through a topspin or a flick and stays level in a push or a block; the speed, how hard the ball dives, where and how soon after its bounce it was hit tell the rest. A stroke of which neither was seen well stays a "stroke". |
+| Second bounce | `second.py` | Where each ball would have bounced again if nobody had hit it: what makes a serve or a return short or long. See [What the figures mean](#what-the-figures-mean). |
 | Statistics, advice | `stats.py`, `advice.py` | Below. |
 | Video | `hud.py`, `condensed.py` | Below. |
 
@@ -79,7 +80,12 @@ A point is read the way coaches read it, by the number of its last stroke (1 is 
 - **placement**: the half of the table in nine zones, short, half-long (whose second bounce would fall near the end
   line) and long, by left, middle and right of the player who receives. For each zone, how many balls and the share of
   points won. "The same serve" is the share of the serves that fall in the zone used most: a serve that can be guessed;
-- **height over the net**, **distance from the table**, **metres run per point**;
+- **length of the serves and of the returns**, as players say it: *long* when the first bounce is within 15 cm of the end
+  line; otherwise by the second bounce, had nobody hit the ball: *short* when it is well inside the table, *two bounces*
+  when it is within 10 cm of the end line, inside or out, *neutral* when it is further out. With each, how many of these
+  balls the opponent attacked (topspin, drive, flick or smash);
+- **height over the net** of the returns and of the pushes: the usual one, and the share of those over 20 cm;
+- **distance from the table**, **metres run per point**;
 - **start, middle and end of the games**, and the points played from 9-9 or when a game can end.
 
 Every figure comes with the number it is out of. A rule of the advice says nothing on too few points: half the points
@@ -102,6 +108,32 @@ drawn.
 
 **Turns per second** are not given: a camera at 30 or 60 pictures a second does not see the ball turn, and the figure
 its flight suggests is several times below what is measured in professional rallies.
+
+**The second bounce** nearly never happens: the opponent hits the ball first. It is worked out (`second.py`) from the
+part of the flight that was seen, from how the ball arrived and from what a table leaves of its speed. Checked on 117
+balls of twelve matches, in several halls, that nobody hit and that did bounce twice, using a little over half of each
+flight: 83 within 20 cm, of which 51 within 10 cm, 28 further, 6 left untold. These are slow balls, between the points:
+a served ball may do worse. Nothing is said when the flight found is not where the ball was seen: 101 of 1177 serves and
+returns. Filming at 60 pictures a second instead of 30 did not make it better (three matches read both ways).
+
+So **two bounces**, a band 20 cm wide, is the least sure of the four lengths: with these errors, about two balls in five
+are put where they belong. The share over a match tells something, a single ball does not.
+
+A point whose score and strokes do not agree on who served is left out of these lengths, and of the height of the
+returns: 15 points of 688.
+
+**The height over the net** of one ball is known within 6 cm or so. No truth was measured: that is what it takes to
+explain the balls that went over and are read under the net's top, one push in ten. So the page gives the usual height
+and the share of the high balls, never a single one.
+
+Both agree with the play that followed, which they know nothing about. On the same twelve matches:
+
+| Serves | Attacked next | | Pushes over the net by | Attacked next |
+|---|---|---|---|---|
+| Short | 4 of 59 | | less than 10 cm | 93 of 364 |
+| Two bounces | 11 of 61 | | 10 to 20 cm | 131 of 257 |
+| Neutral | 132 of 423 | | more than 20 cm | 113 of 173 |
+| Long | 13 of 43 | | | |
 
 **Speeds** are those of the ball as it leaves the racket, from its fitted flight; they come from two bounces or
 strokes a few tenths of a second apart, so expect a few km/h either way.

@@ -27,6 +27,8 @@ CORNERS = np.array([[0.0, 0.0], [WIDTH, 0.0], [WIDTH, LENGTH], [0.0, LENGTH]], d
 # where a ball lands, from the net to the end line. A short ball bounces twice on the table if left alone, a half-long
 # one would leave it around its second bounce, a long one leaves it at once
 SHORT_M, HALF_LONG_M = 0.50, 0.95
+EDGE_M = 0.10  # a second bounce this close to the end line, inside or out, is on it
+LONG_M = 0.15  # a serve or a return is long when its first bounce is this close to the end line
 DEPTHS = ("short", "half_long", "long")
 LANES = ("left", "middle", "right")  # as the receiver sees them
 
@@ -51,6 +53,21 @@ def half_of(y: float) -> int:
 def on_table(x: float, y: float, margin: float = BALL_R) -> bool:
     """The ball touches the playing surface (the edges count)."""
     return -margin <= x <= WIDTH + margin and -margin <= y <= LENGTH + margin
+
+
+LENGTHS = ("short", "two_bounces", "neutral", "long")
+
+
+def length_of(y: float, again: float | None) -> str | None:
+    """How long a serve or a return is, as players say it, from its bounce at `y` and the next one at `again`, had it
+    been left alone. "long": the first bounce is near the end line; "short": the second one is well inside the table;
+    "two_bounces": it is on the end line or just by it, the hardest to attack; "neutral": neither."""
+    if LENGTH / 2 - abs(y - NET_Y) <= LONG_M:
+        return "long"
+    if again is None:
+        return None
+    past = abs(again - NET_Y) - LENGTH / 2
+    return "short" if past < -EDGE_M else "two_bounces" if past <= EDGE_M else "neutral"
 
 
 def zone(x: float, y: float) -> tuple[str, str]:

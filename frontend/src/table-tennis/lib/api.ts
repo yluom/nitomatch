@@ -112,6 +112,26 @@ export interface Landing {
   lane: Lane
   /** in fractions of the picture the corners were placed on */
   at: Point
+  /** where it would have bounced again if nobody had hit it, table metres; missing: analysed before it was read */
+  again?: Point | null
+  length?: Length | null
+}
+
+/** of a serve or a return, as players say it */
+export type Length = 'short' | 'two_bounces' | 'neutral' | 'long'
+export const LENGTHS: Length[] = ['short', 'two_bounces', 'neutral', 'long']
+/** balls, and what became of them: the points won, the strokes that answered them, the attacks among these */
+export interface Followed {
+  n: number
+  won: number
+  answered: number
+  attacked: number
+}
+export interface Height {
+  /** the median, metres over the net */
+  value: number | null
+  n: number
+  at: Record<'low' | 'middle' | 'high', Followed>
 }
 
 export type Spin = 'topspin' | 'backspin'
@@ -208,6 +228,10 @@ export interface PlayerStats {
   rally_long: Ratio
   rally_middle: Ratio
   net_clearance: Mean
+  /** missing: analysed before they were measured */
+  serve_lengths?: Record<Length, Followed>
+  receive_lengths?: Record<Length, Followed>
+  heights?: Record<'receive' | 'push', Height>
   behind_table: Mean
   footwork?: {
     n: number

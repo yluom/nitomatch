@@ -354,6 +354,17 @@ export default {
       missed: 'Balls missed',
       serve_fault: 'Service faults',
     },
+    serveLengths: 'How long the serves are',
+    receiveLengths: 'How long the returns are',
+    ballLength: { short: 'Short', two_bounces: 'Two bounces', neutral: 'Neutral', long: 'Long' },
+    ballLengthHelp:
+      'The second bounce is the one the ball would have made if nobody had hit it. It is an estimate, often within 20 cm. “Two bounces” (within 10 cm of the end line) is thus the least sure: about two balls in five are put where they belong. The whole counts, not a single ball.',
+    attacked: '{a} · attacked next · {b}',
+    heights: 'Height over the net',
+    height: { receive: 'Returns, usual height', push: 'Pushes, usual height' },
+    high: { receive: 'High returns (over 20 cm)', push: 'High pushes (over 20 cm)' },
+    heightsHelp:
+      'The height of a ball is known within 6 cm or so: the whole counts, not a single ball. A pushed return is in both.',
     shots: 'The strokes',
     shot: 'Stroke',
     spin: { topspin: 'Balls with topspin', backspin: 'Balls with backspin' },

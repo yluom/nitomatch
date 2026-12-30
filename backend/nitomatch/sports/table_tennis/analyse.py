@@ -34,11 +34,11 @@ from .detect import detect_video, took, work_scale
 from .players import follow
 from .reading import BOUNCE, HIT, SERVE, SERVED, Eye
 from .scoring import Clue, Format, Score, decode, started
-from .table import BALL_R, LENGTH, NET_H, NET_Y, WIDTH, Table, zone
+from .table import BALL_R, LENGTH, NET_H, NET_Y, WIDTH, Table, length_of, zone
 from .whereabouts import whereabouts
 
 Progress = Callable[[str, float], None]
-VERSION = 6  # of the events cache
+VERSION = 7  # of the events cache
 BOARD_SURE = 0.95  # of who won a point, when the umpire's board says so too
 FORMAT_VERSION = "1.0"  # of match.json: a minor change only adds fields
 SIDES = ("A", "B")
@@ -347,7 +347,9 @@ def _hits(r: events.Rally, bef: Score, pl, hands: dict, eye: Eye, table: Table, 
             depth, lane = zone(land.p[0], land.p[1])
             uv = table.to_image(land.p[:2])
             landing = {"x": _r(land.p[0], 3), "y": _r(land.p[1], 3), "t": _r(land.f / fps), "depth": depth,
-                       "lane": lane, "at": [_r(uv[0] / w, 4), _r(uv[1] / h, 4)]}  # fmt: skip
+                       "lane": lane, "at": [_r(uv[0] / w, 4), _r(uv[1] / h, 4)],
+                       "again": None if land.again is None else [_r(v, 2) for v in land.again],
+                       "length": length_of(land.p[1], None if land.again is None else land.again[1])}  # fmt: skip
         leaves = r.events[i + 1] if e.kind == SERVE and i + 1 < len(r.events) else e
         net = leaves.net_z if leaves.fit >= shots.SEEN else None
         slot = pl.slots(e.end)[0]
