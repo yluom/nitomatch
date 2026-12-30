@@ -179,7 +179,15 @@ const tracks = (t0: number, t1: number, every: number) => api.tracks(id.value, M
         />
         <StatsTab v-else-if="tab === 'stats'" :match="match" @watch="watchAt" />
         <PlacementTab v-else-if="tab === 'placement'" :match="match" @watch="watchAt" />
-        <CoachTab v-else-if="tab === 'coach'" :match="match" :editable="!running" @correct="correct" />
+        <CoachTab
+          v-else-if="tab === 'coach'"
+          :id="id"
+          :video="video"
+          :match="match"
+          :editable="!running"
+          @correct="correct"
+          @watch="watchAt"
+        />
         <ReplayTab v-else-if="tab === 'replay'" :match="match" :point="point" :tracks="tracks" />
         <ExportTab v-else :id="id" :job="job" :match="match" :busy="running" @correct="correct" @redraw="redraw" />
       </template>

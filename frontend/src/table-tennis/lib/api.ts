@@ -163,6 +163,11 @@ export const PHASES: Phase[] = ['serve_attack', 'receive_attack', 'rally']
 export type Cell = { n: number; won: number }
 export type Grid = Record<Depth, Record<Lane, Cell>>
 
+/** how a player lost a point: a serve missed, a ball touched and not put back (the serve, a deep one, another), beaten
+ * by a ball never touched, or the end of the rally not read */
+export const LOST = ['serve', 'receive', 'deep', 'other', 'beaten', 'unread'] as const
+export type Lost = (typeof LOST)[number]
+
 export interface PlayerStats {
   points_won: number
   points: number
@@ -171,6 +176,11 @@ export interface PlayerStats {
   serve_faults: Ratio
   serve_direct: Ratio
   receive_errors: Ratio
+  /** the ids of the points lost; missing, like the two below: analysed before they were */
+  lost?: Record<Lost, number[]>
+  /** the balls received that were not put back, among those landing deep and among the others */
+  deep_failed?: Ratio
+  other_failed?: Ratio
   phases: Record<Phase, { won: number; lost: number; scoring: Ratio; usage: Ratio }>
   third_ball: { won: number; lost: number }
   lengths: Record<string, Ratio>
@@ -198,6 +208,8 @@ export interface PlayerStats {
 }
 
 export interface AdviceText {
+  /** what to do, in a few words (absent from the analyses made before it) */
+  title?: string
   finding: string
   advice: string
   drill: string
@@ -207,6 +219,10 @@ export interface Advice {
   kind: 'work' | 'strength'
   phase: 'serve' | 'receive' | 'rally' | 'mind'
   weight: number
+  /** the points lost beyond what the level allows; 0: a habit, not a count of points */
+  cost?: number
+  /** the ids of the points it was seen on */
+  points?: number[]
   fr: AdviceText
   en: AdviceText
 }

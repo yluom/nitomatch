@@ -123,13 +123,55 @@ def test_each_point_belongs_to_a_phase_of_each_player():
     assert stats.own_last(4, serving=True) == 3
 
 
+def hit(n, side, depth="half_long"):
+    return {"n": n, "side": side, "end": side, "landing": {"depth": depth, "lane": "middle"}}
+
+
+def lost_point(i, server, winner, how, *depths):
+    """A rally where the players hit in turn, each stroke landing at a depth."""
+    hits = [hit(k + 1, (server + k) % 2, d) for k, d in enumerate(depths)]
+    before = {"points": [0, 0]}
+    return {"id": i, "server": server, "winner": winner, "how": how, "strokes": len(hits), "hits": hits,
+            "score_before": before, "t0": i, "t1": i + 0.5}  # fmt: skip
+
+
+def test_each_point_lost_is_told_by_how_it_was_lost():
+    points = [
+        lost_point(0, 0, 1, "serve_fault", "short"),
+        lost_point(1, 1, 1, "net", "long", "short"),  # the serve touched and missed, deep or not
+        lost_point(2, 0, 1, "out", "short", "long", "short"),
+        lost_point(3, 0, 1, "net", "short", "short", "short"),
+        lost_point(4, 0, 1, "winner", "short", "long"),
+        lost_point(5, 0, 1, None, "short", "long", "short"),  # the score tells who won, not how
+        lost_point(6, 0, 0, "winner", "short"),
+    ]
+    st = stats.compute(points)
+    assert st["0"]["lost"] == {"serve": [0], "receive": [1], "deep": [2], "other": [3], "beaten": [4], "unread": [5]}
+    assert st["1"]["lost"] == {"serve": [], "receive": [], "deep": [], "other": [], "beaten": [6], "unread": []}
+    assert st["0"]["deep_failed"] == stats.ratio(2, 2)  # the one not read counts on neither side
+    assert st["0"]["other_failed"] == stats.ratio(1, 1)
+
+
+def test_advice_leads_with_what_costs_points_and_lists_them():
+    points = [lost_point(i, 0, 1, "out", "short", "long", "short") for i in range(12)]
+    points += [lost_point(i, 0, 0, "out", "short", "long", "short", "short") for i in range(12, 24)]
+    points += [lost_point(i, 0, 0, "out", "short", "short", "short", "short") for i in range(24, 48)]
+    said = [a for a in advice.advise(stats.compute(points), "club", 3, points)["0"] if a["kind"] == "work"]
+    assert said[0]["id"] == "deep_balls_not_returned"
+    assert said[0]["points"] == list(range(12)) and said[0]["cost"] == round((0.5 - 0.15) * 24, 1)
+    costs = [a["cost"] for a in said]
+    assert costs == sorted(costs, reverse=True)
+    assert said[0]["fr"]["title"] == "Remettez les balles longues"
+    assert "50 %" in said[0]["fr"]["finding"] and "0 %" in said[0]["fr"]["finding"]
+
+
 def test_every_rule_has_its_texts_and_its_figure(got):
     kb = advice.knowledge()
     figures = advice._figures(build(got)["stats"]["0"], 1)
     for name, rule in kb["rules"].items():
         assert rule["figure"] in figures and len(rule["limits"]) == len(advice.LEVELS), name
         for lang in advice.LANGS:
-            assert set(rule[lang]) == {"finding", "advice", "drill"}, name
+            assert set(rule[lang]) == set(advice.PARTS), name
 
 
 def test_missed_serves_are_advised_in_both_languages(got):

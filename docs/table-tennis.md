@@ -65,6 +65,12 @@ A point is read the way coaches read it, by the number of its last stroke (1 is 
 - **serve and attack** (strokes 1 and 3), **receive and attack** (2 and 4), **rally** (5 and more): the three-phase
   method (Wu Huanqun, 1988). For each phase, the share of its points that were won, and its weight in the match: the
   share of all the points it settled;
+- **how a point is lost** (`lost`, in the Advice tab): a serve missed; a ball touched and not put back, which is the
+  player's fault (the serve, a ball that landed deep, another one); or beaten by a ball never touched. When the end of
+  the rally was not seen, the point is counted apart rather than guessed. Against the endings noted by hand on three
+  matches: 105 of the 111 points told as faults are faults, 20 of the 29 told as beaten are;
+- **deep balls** (`deep_failed`, `other_failed`): the share of the balls received that were touched and not put back,
+  among those landing in the last 42 cm and among the others;
 - **length**: 1 to 4 strokes, 5 to 8, 9 and more. Among elite players about two points in three end within four or five
   strokes, which is why serve, receive and third ball come first in the advice;
 - **placement**: the half of the table in nine zones, short, half-long (whose second bounce would fall near the end
@@ -72,6 +78,13 @@ A point is read the way coaches read it, by the number of its last stroke (1 is 
   points won. "The same serve" is the share of the serves that fall in the zone used most: a serve that can be guessed;
 - **height over the net**, **distance from the table**, **metres run per point**;
 - **start, middle and end of the games**, and the points played from 9-9 or when a game can end.
+
+Why faults come first: among elite players a point ends on a fault far more often than on a winner, and faults weigh more
+on the result than winners ([Liu et al., 2025](https://doi.org/10.1186/s13102-025-01183-6), 105 matches of the Tokyo
+Olympics; [Wenninger and Lames, 2016](https://doi.org/10.1515/ijcss-2016-0002)). The **advice** is therefore sorted by
+the points it cost in this match beyond what the level allows, then come the habits. The tab shows one player at
+a time and their first three; the points behind each one play one after the other on the page. Those studies follow
+professionals: none was found on club players.
 
 Every figure comes with the number it is out of. A rule of the advice says nothing on too few points: half the points
 won on ten serves tells nothing. No study gives these figures for club players: the limits by level are ours, working

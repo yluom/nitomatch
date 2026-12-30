@@ -8,6 +8,12 @@ Notable changes, newest first. The format follows
 
 ### Added
 
+- **Table tennis: three things to work on first, and the points to watch.** The Advice tab shows one player at a time:
+  what cost them the most points comes first, said in a few words, with the explanation and the drill one tap away. The
+  points behind each piece of advice play one after the other on the page. Under it, how the points were lost: serve not
+  put back, deep ball not put back, another fault, or the opponent's winner. A new piece of advice covers the deep balls
+  (`stats[].lost`, `advice[].cost`, `advice[].points` and `title` in `match.json`). A match already analysed shows it
+  after a correction, or once analysed again. See `docs/table-tennis.md`.
 - **Table tennis: the umpire's board is read.** When a score board is in the picture, it is found by itself, read all
   along the match, and helps to tell who won each point: 191 winners of 197 right on three matches instead of 161,
   59 of 62 instead of 54 on the one kept aside to check. It is weighed with the rallies, the serves and the rules, so
