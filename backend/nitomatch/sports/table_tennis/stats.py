@@ -21,6 +21,7 @@ LENGTHS = (("1-2", 1, 2), ("3-4", 3, 4), ("5-7", 5, 7), ("8+", 8, 10**6))
 MOMENTS = ("start", "middle", "end")  # of a game: before 5 points, 5 to 8, from 9 on (the leader's points)
 STROKES = ("forehand", "backhand")
 ERRORS = ("net", "out", "missed", "serve_fault")
+LOST = ("serve", "receive", "deep", "other", "beaten", "unread")  # how a point was lost, for the one who lost it
 
 
 def ratio(num: int, den: int) -> dict:
@@ -37,6 +38,29 @@ def own_last(strokes: int, serving: bool) -> int:
     if serving:
         return strokes if strokes % 2 else max(1, strokes - 1)
     return strokes if strokes % 2 == 0 and strokes else max(2, strokes - 1)
+
+
+def lost_on(p: dict) -> str:
+    """How the loser of a point lost it, one of `LOST`: a serve missed; a ball they touched and did not put back
+    (the serve, a ball that landed deep, any other); beaten by a ball they never touched. "unread" when the end of the
+    rally was not seen: the score tells who won, not how."""
+    hits, how = p.get("hits") or [], p.get("how")
+    if not hits or how is None:
+        return "unread"
+    if how == "serve_fault":
+        return "serve"
+    if how not in ("net", "out") or hits[-1]["side"] == p["winner"]:
+        return "beaten"
+    if hits[-1]["n"] == 2:
+        return "receive"
+    return "deep" if answers_deep(hits, len(hits) - 1) else "other"
+
+
+def answers_deep(hits: list[dict], i: int) -> bool | None:
+    """Whether stroke `i` answers a ball that landed deep; None when that ball was not seen to land."""
+    before = hits[i - 1] if i and hits[i - 1]["n"] == hits[i]["n"] - 1 else None
+    place = (before or {}).get("landing")
+    return place["depth"] == "long" if place else None
 
 
 def phase(strokes: int, serving: bool) -> str:
@@ -118,10 +142,14 @@ def _side(played: list[dict], side: int, players, fps: float) -> dict:
     returned = {"n": 0, "failed": 0}
     direct = {"n": 0, "won": 0}
     long_faced = {"n": 0, "attacked": 0}
+    lost = {name: [] for name in LOST}
+    received = {deep: {"n": 0, "failed": 0} for deep in (True, False)}
     for p in played:
         hits = p.get("hits") or []
         last = hits[-1] if hits else None
         how = p.get("how")
+        if p["winner"] != side:
+            lost[lost_on(p)].append(p["id"])
         if last is not None and how:
             if last["side"] == side and p["winner"] == side and how == "winner":
                 ends["winners"] += 1
@@ -141,6 +169,10 @@ def _side(played: list[dict], side: int, players, fps: float) -> dict:
                         long_faced["n"] += 1
                         long_faced["attacked"] += int(answer.get("kind") in ("topspin", "smash", "flick", "drive"))
                 continue
+            deep = answers_deep(hits, i)
+            if deep is not None and (h is not last or how):
+                received[deep]["n"] += 1
+                received[deep]["failed"] += int(h is last and p["winner"] != side)
             kind = h.get("kind") or "stroke"
             kinds[kind] = kinds.get(kind, 0) + 1
             if h.get("speed_kmh"):
@@ -186,6 +218,9 @@ def _side(played: list[dict], side: int, players, fps: float) -> dict:
         "serve_faults": ratio(sum(1 for p in serve if p.get("how") == "serve_fault"), len(serve)),
         "serve_direct": ratio(direct["won"], direct["n"]),
         "receive_errors": ratio(returned["failed"], returned["n"]),
+        "lost": lost,
+        "deep_failed": ratio(received[True]["failed"], received[True]["n"]),
+        "other_failed": ratio(received[False]["failed"], received[False]["n"]),
         "phases": {
             k: {**v, "scoring": ratio(v["won"], v["won"] + v["lost"]), "usage": ratio(v["won"] + v["lost"], len(known))}
             for k, v in phases.items()

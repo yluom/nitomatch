@@ -1,16 +1,22 @@
 """What each player should work on: their statistics (stats.py) judged against knowledge/table_tennis/coaching.yaml.
 
-Each rule compares one figure with a threshold for the player's level and, when it fires, gives what was measured
-(`finding`), what to do about it (`advice`) and an exercise (`drill`), in English and in French. A rule says nothing on
-too few points or strokes (`min` in the file): half the points won on 10 serves tells nothing. What to work on comes
-first, the strengths last."""
+Each rule compares one figure with a threshold for the player's level and, when it fires, gives what to do in a few
+words (`title`), what was measured (`finding`), how to go about it (`advice`) and an exercise (`drill`), in English and in French. A rule says nothing on
+too few points or strokes (`min` in the file): half the points won on 10 serves tells nothing.
+
+What to work on comes first, the strengths last. Among the first, those that cost points in this match lead, the most
+costly on top (`cost`: the points lost beyond what the limit allows), then the habits, by weight. Each comes with the
+points it was seen on (`points`), to watch them again."""
 
 from __future__ import annotations
 
 from functools import lru_cache
 
+from . import stats as figures_of
+
 LANGS = ("en", "fr")
 LEVELS = ("beginner", "club", "regional", "national")
+PARTS = ("title", "finding", "advice", "drill")
 KEEP_WORK = 5
 KEEP_GOOD = 3
 
@@ -33,7 +39,7 @@ def knowledge() -> dict:
 
 
 def number(v: float, lang: str, digits: int = 1) -> str:
-    t = f"{v:.{digits}f}"
+    t = f"{v:.{digits}f}".removesuffix(".0")
     return t.replace(".", ",") if lang == "fr" else t
 
 
@@ -52,7 +58,12 @@ def _figures(st: dict, games: int) -> dict[str, dict]:
     gap = {"value": None, "num": 0, "n": min(fh["n"], bh["n"])}
     if a["value"] is not None and b["value"] is not None:
         gap = {**gap, "value": a["value"] - b["value"], "weak": weak, "strong": strong,
-               "weak_rate": a["value"], "strong_rate": b["value"]}  # fmt: skip
+               "weak_rate": a["value"], "strong_rate": b["value"], "out_of": a["n"]}  # fmt: skip
+    deep, other = st["deep_failed"], st["other_failed"]
+    deep_gap = {"value": None, "num": deep["num"], "n": min(deep["n"], other["n"])}
+    if deep["value"] is not None and other["value"] is not None:
+        deep_gap = {**deep_gap, "value": deep["value"] - other["value"], "out_of": deep["n"],
+                    "deep": deep["value"], "other": other["value"]}  # fmt: skip
     everyday = st["points_won"] / st["points"] if st["points"] else 0.0
     tight = st["tight"]
     short = {**st["serve_long"], "value": None if st["serve_long"]["value"] is None else 1 - st["serve_long"]["value"]}
@@ -74,6 +85,7 @@ def _figures(st: dict, games: int) -> dict[str, dict]:
         "errors_per_game": {"value": st["errors"] / games if games else None, "num": st["errors"], "n": st["points"]},
         "one_error": {**ratio_of(faults[main], sum(faults.values())), "main": main},
         "stroke_gap": gap,
+        "deep_gap": deep_gap,
         "tight_drop": {**tight, "value": None if tight["value"] is None else everyday - tight["value"],
                        "tight": tight["value"], "everyday": everyday},
         "worst_run": {"value": st["worst_run"], "num": st["worst_run"], "n": st["points"]},
@@ -91,7 +103,7 @@ def _words(kb: dict, fig: dict, limit: float, unit: str, lang: str) -> dict:
         return percent(v, lang) if unit == "share" else number(v, lang, 0 if unit == "count" else 1)
 
     words = {"value": show(fig["value"]), "target": show(limit), "num": fig.get("num"), "n": fig.get("n")}
-    for key in ("weak_rate", "strong_rate", "tight", "everyday"):
+    for key in ("weak_rate", "strong_rate", "tight", "everyday", "deep", "other"):
         if fig.get(key) is not None:
             words[key] = percent(fig[key], lang)
     for key in ("weak", "strong", "main"):
@@ -102,7 +114,40 @@ def _words(kb: dict, fig: dict, limit: float, unit: str, lang: str) -> dict:
     return words
 
 
-def for_player(st: dict, level: str = "club", games: int = 1) -> list[dict]:
+def _seen(points: list[dict], side: int, figure: str, fig: dict) -> list[int]:
+    """The points of the match a figure speaks of, those the player lost: their ids, in the order played."""
+    lost = [p for p in points if not p.get("ignored") and p.get("winner") == 1 - side]
+    serving = lambda p: p.get("server") == side  # noqa: E731
+    fault = lambda p: figures_of.lost_on(p) in ("receive", "deep", "other")  # noqa: E731
+    if figure == "worst_run":
+        run, best = [], []
+        for p in points:
+            if p.get("ignored") or p.get("winner") not in (0, 1):
+                continue
+            run = [*run, p] if p["winner"] != side else []
+            best = max(best, run, key=len)
+        return [p["id"] for p in best]
+    keep = {
+        "serve_faults": lambda p: figures_of.lost_on(p) == "serve",
+        "serve_won": serving,
+        "receive_errors": lambda p: (
+            not serving(p) and p.get("how") != "serve_fault" and 0 < (p.get("strokes") or 0) <= 2
+        ),
+        "serve_attack": lambda p: figures_of.phase(p["strokes"], serving(p)) == "serve_attack",
+        "receive_attack": lambda p: figures_of.phase(p["strokes"], serving(p)) == "receive_attack",
+        "rally": lambda p: figures_of.phase(p["strokes"], serving(p)) == "rally",
+        "errors_per_game": lambda p: fault(p) or figures_of.lost_on(p) == "serve",
+        "one_error": lambda p: fault(p) and p["how"] == fig.get("main"),
+        "stroke_gap": lambda p: fault(p) and p["hits"][-1].get("stroke") == fig.get("weak"),
+        "deep_gap": lambda p: fault(p) and figures_of.answers_deep(p["hits"], len(p["hits"]) - 1),
+        "tight_drop": lambda p: min(p["score_before"]["points"]) >= 8,
+    }.get(figure)
+    return [p["id"] for p in lost if keep(p)] if keep else []
+
+
+def for_player(
+    st: dict, level: str = "club", games: int = 1, points: list[dict] | None = None, side: int = 0
+) -> list[dict]:
     kb = knowledge()
     figures = _figures(st, games)
     at = LEVELS.index(level) if level in LEVELS else 1
@@ -117,14 +162,21 @@ def for_player(st: dict, level: str = "club", games: int = 1) -> list[dict]:
             continue
         piece = {"id": name, "kind": rule["kind"], "weight": round(rule.get("weight", 1.0) * over / rule["scale"], 3)}
         piece["phase"] = rule["phase"]
+        if rule["kind"] == "work":
+            piece["cost"] = round(over * fig.get("out_of", fig["n"]), 1) if rule.get("costs") else 0.0
+            piece["points"] = _seen(points or [], side, rule["figure"], fig)
         for lang in LANGS:
             words = _words(kb, fig, limit, rule.get("unit", "share"), lang)
-            piece[lang] = {part: rule[lang][part].format(**words) for part in ("finding", "advice", "drill")}
+            piece[lang] = {part: rule[lang][part].format(**words) for part in PARTS}
         out.append(piece)
-    work = sorted([a for a in out if a["kind"] == "work"], key=lambda a: -a["weight"])[:KEEP_WORK]
+    work = sorted([a for a in out if a["kind"] == "work"], key=_order)[:KEEP_WORK]
     good = sorted([a for a in out if a["kind"] == "strength"], key=lambda a: -a["weight"])[:KEEP_GOOD]
     return work + good
 
 
-def advise(stats: dict, level: str = "club", games: int = 1) -> dict:
-    return {side: for_player(stats[side], level, games) for side in ("0", "1")}
+def _order(piece: dict) -> tuple:
+    return (-piece["cost"], 0.0) if piece["cost"] >= 1 else (0.0, -piece["weight"])
+
+
+def advise(stats: dict, level: str = "club", games: int = 1, points: list[dict] | None = None) -> dict:
+    return {side: for_player(stats[side], level, games, points, int(side)) for side in ("0", "1")}

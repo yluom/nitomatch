@@ -442,6 +442,6 @@ def build(got: dict, job: TableTennisSettings) -> dict:
         "points": points,
         "score": final.to_json(),
         "stats": st,
-        "advice": advice.advise(st, job.level, games),
+        "advice": advice.advise(st, job.level, games, points),
         "settings": {k: getattr(job, k) for k in TableTennisSettings.__dataclass_fields__},
     }

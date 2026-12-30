@@ -139,6 +139,20 @@
         "serve_faults": {"$ref": "#/$defs/ratio"},
         "serve_direct": {"$ref": "#/$defs/ratio", "description": "Points won with the serve alone: it was not returned"},
         "receive_errors": {"$ref": "#/$defs/ratio", "description": "Serves not returned"},
+        "lost": {
+          "type": "object",
+          "description": "The ids of the points the player lost, by how: a serve missed; a ball touched and not put back (the serve, one that landed deep, another); beaten by a ball never touched; unread: the end of the rally was not seen",
+          "properties": {
+            "serve": {"type": "array", "items": {"type": "integer"}},
+            "receive": {"type": "array", "items": {"type": "integer"}},
+            "deep": {"type": "array", "items": {"type": "integer"}},
+            "other": {"type": "array", "items": {"type": "integer"}},
+            "beaten": {"type": "array", "items": {"type": "integer"}},
+            "unread": {"type": "array", "items": {"type": "integer"}}
+          }
+        },
+        "deep_failed": {"$ref": "#/$defs/ratio", "description": "The balls landing deep that the player touched and did not put back"},
+        "other_failed": {"$ref": "#/$defs/ratio", "description": "The same for the balls landing short or half-long"},
         "phases": {
           "type": "object",
           "properties": {"serve_attack": {"$ref": "#/$defs/phase"}, "receive_attack": {"$ref": "#/$defs/phase"}, "rally": {"$ref": "#/$defs/phase"}},
@@ -202,7 +216,7 @@
     "text": {
       "type": "object",
       "required": ["finding", "advice", "drill"],
-      "properties": {"finding": {"type": "string"}, "advice": {"type": "string"}, "drill": {"type": "string"}}
+      "properties": {"title": {"type": "string", "description": "What to do, in a few words"}, "finding": {"type": "string"}, "advice": {"type": "string"}, "drill": {"type": "string"}}
     },
     "advice": {
       "type": "object",
@@ -212,6 +226,8 @@
         "kind": {"enum": ["work", "strength"]},
         "phase": {"type": "string"},
         "weight": {"type": "number"},
+        "cost": {"type": "number", "description": "The points lost beyond what the level allows; 0: not a count of points"},
+        "points": {"type": "array", "items": {"type": "integer"}, "description": "The ids of the points lost it was seen on"},
         "en": {"$ref": "#/$defs/text"},
         "fr": {"$ref": "#/$defs/text"}
       }
