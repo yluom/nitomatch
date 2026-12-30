@@ -70,6 +70,12 @@ def spin(events: list[Event], i: int) -> str | None:
     return "backspin" if e.fall >= FLOATS and e.speed * 3.6 < CUT_KMH else None
 
 
+def opens(hits: list[dict], i: int) -> bool:
+    """Whether the stroke `hits[i]` of a point is an opening: a topspin on a cut ball. The stroke before it tells: a
+    push or a chop cuts the ball. After a serve it is not known, as a serve's spin is not read."""
+    return i > 0 and hits[i]["kind"] == "topspin" and hits[i - 1]["kind"] in ("push", "chop")
+
+
 def height(a: Event, b: Event | None, fps: float) -> float | None:
     """The highest the ball flies between two events, over the table's surface."""
     if b is None or a.fit < SEEN:

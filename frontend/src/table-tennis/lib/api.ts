@@ -196,6 +196,8 @@ export interface PlayerStats {
   ends: Record<'winners' | 'net' | 'out' | 'missed' | 'serve_fault', number>
   errors: number
   strokes: Record<'forehand' | 'backhand', { n: number; errors: number; winners: number; error_rate: Ratio }>
+  /** the points won among those with a topspin on a cut ball; missing: analysed before they were counted */
+  openings?: Record<'forehand' | 'backhand', Ratio>
   kinds: Partial<Record<Kind, number>>
   /** among the strokes whose spin was read; missing: analysed before it was */
   spins?: Record<Spin, number>

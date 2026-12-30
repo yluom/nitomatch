@@ -354,6 +354,9 @@ export default {
       missed: 'Balles manquées',
       serve_fault: 'Services manqués',
     },
+    openings: 'Démarrages : topspins sur balle coupée',
+    openingsHelp:
+      'La part des points gagnés quand le joueur démarre, c’est-à-dire fait un topspin juste après une poussette ou une défense coupée. Les topspins sur service n’y sont pas : l’effet du service n’est pas lu.',
     shots: 'Les frappes',
     shot: 'Coup',
     spin: { topspin: 'Balles liftées', backspin: 'Balles coupées' },

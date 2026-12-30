@@ -169,6 +169,11 @@
         },
         "errors": {"type": "integer"},
         "strokes": {"type": "object", "properties": {"forehand": {"$ref": "#/$defs/stroke"}, "backhand": {"$ref": "#/$defs/stroke"}}},
+        "openings": {
+          "type": "object",
+          "description": "Topspins on a cut ball, just after a push or a chop: the points won among theirs",
+          "properties": {"forehand": {"$ref": "#/$defs/ratio"}, "backhand": {"$ref": "#/$defs/ratio"}}
+        },
         "kinds": {
           "type": "object",
           "propertyNames": {"enum": ["serve", "push", "flick", "topspin", "drive", "block", "smash", "chop", "lob", "stroke"]},

@@ -95,6 +95,11 @@ const shots = computed<Line[]>(() => [
   mean(t('tt.stats.clearance'), (p) => p.net_clearance, 'm'),
   mean(t('tt.stats.run'), (p) => p.run_per_point, 'm', 1),
 ])
+const openings = computed<Line[]>(() =>
+  s.value.every((p) => p.openings)
+    ? (['forehand', 'backhand'] as const).map((k) => share(t(`tt.strokes.${k}`), (p) => p.openings![k]))
+    : [],
+)
 const SPINS = ['topspin', 'backspin'] as const
 const spins = computed<Line[]>(() =>
   s.value.every((p) => p.spins)
@@ -172,6 +177,11 @@ const FIGURES = computed(() => [
       <section class="panel">
         <h2>{{ t('tt.stats.ends') }}</h2>
         <Versus :lines="ends" :names="names" />
+      </section>
+      <section v-if="openings.length" class="panel">
+        <h2>{{ t('tt.stats.openings') }}</h2>
+        <Versus :lines="openings" :names="names" />
+        <small>{{ t('tt.stats.openingsHelp') }}</small>
       </section>
       <section class="panel">
         <h2>{{ t('tt.stats.shots') }}</h2>

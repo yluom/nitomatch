@@ -123,6 +123,27 @@ def test_each_point_belongs_to_a_phase_of_each_player():
     assert stats.own_last(4, serving=True) == 3
 
 
+def test_a_topspin_opens_on_a_cut_ball_only():
+    def point(winner, *strokes):
+        hits = [{"n": n, "side": (n - 1) % 2, "end": (n - 1) % 2, "kind": kind, "stroke": side}
+                for n, (kind, side) in enumerate(strokes, 1)]  # fmt: skip
+        return {"t0": 0.0, "t1": 1.0, "winner": winner, "server": 0, "strokes": len(hits), "hits": hits,
+                "score_before": {"points": [0, 0], "games": [0, 0]}}  # fmt: skip
+
+    fore, back = "forehand", "backhand"
+    points = [
+        point(0, ("serve", fore), ("push", back), ("topspin", fore), ("topspin", back), ("topspin", fore)),
+        point(1, ("serve", fore), ("chop", back), ("topspin", fore)),
+        point(1, ("serve", fore), ("topspin", back)),  # on a serve, whose spin is not known
+        point(1, ("serve", fore), ("push", back), ("push", back), ("topspin", back), ("block", back)),
+        point(0, ("serve", fore), ("push", back), ("drive", fore)),
+        point(0, ("serve", fore), ("push", back), ("topspin", None)),  # the side was not seen
+    ]
+    openings = [stats.compute(points)[side]["openings"] for side in "01"]
+    assert openings[0] == {fore: stats.ratio(1, 2), back: stats.ratio(0, 0)}
+    assert openings[1] == {fore: stats.ratio(0, 0), back: stats.ratio(1, 1)}
+
+
 def test_every_rule_has_its_texts_and_its_figure(got):
     kb = advice.knowledge()
     figures = advice._figures(build(got)["stats"]["0"], 1)
