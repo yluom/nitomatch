@@ -150,3 +150,29 @@ def test_a_long_break_alone_puts_no_point_back():
     seen, _ = clues(winners, start[0])
     got = decode(timed(seen, [10.0] * 5 + [70.0] + [10.0] * 3), BEST_OF_FIVE, start)
     assert got.winners == winners and not any(got.missed)
+
+
+def test_the_players_change_ends_at_the_long_pause_and_not_before():
+    """At 10-8 the point is read for the wrong player: without the pause, nothing says when the game was over."""
+    start = started(BEST_OF_FIVE, (0, 0), (0, 0), 0, 0)
+    winners = [0, 1] * 8 + [0, 0, 0] + [1, 0, 0, 1, 0, 1, 1]
+    for rest in (60.0, 120.0):
+        seen, _ = clues(winners, start[0], sure=0.7, wrong=(17,))
+        for c in seen:
+            c.server_end = None  # the serves are not read
+        pauses = [10.0] * (len(winners) - 1)
+        pauses[18] = rest
+        got = decode(timed(seen, pauses), BEST_OF_FIVE, start)
+        assert [s.flipped for s in got.before] == [False] * 19 + [True] * 7
+        assert not any(got.missed)
+
+
+def test_the_first_point_seen_with_the_wrong_outfits_turns_nothing_round():
+    """Who starts where is known: only the outfits of the first point say otherwise, and all the others after it."""
+    start = started(BEST_OF_FIVE, (0, 0), (0, 0), 0, 0)
+    winners = [0, 1] * 5 + [0] * 6 + [1, 0, 0, 1, 0, 1, 1, 0]
+    for name in (False, True):  # of the group seen first: any will do
+        seen, states = clues(winners, start[0], sure=0.7)
+        for i, (c, s) in enumerate(zip(seen, states)):
+            c.swapped, c.swapped_sure = (s.flipped != (i == 0)) != name, 0.8
+        assert [s.flipped for s in decode(seen, BEST_OF_FIVE, start).before] == [s.flipped for s in states[:-1]]

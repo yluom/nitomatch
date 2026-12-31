@@ -24,6 +24,8 @@ GAMES_TO_WIN = (1, 2, 3, 4)
 # a lost ball or a change of ends takes any time
 PAUSE_S, PAUSE_SPREAD, RALLY_S = 10.0, 0.45, 3.0
 ANY_PAUSE, ANY_PAUSE_S = 0.07, 120.0
+# between two games the players rest and change ends, unless the video was cut there
+REST_S, REST_SPREAD, NO_REST = 90.0, 0.5, 0.1
 MISSED_KNOWN = 6  # points in a row that may be put back when the final score is known, or the umpire's board read
 # what the umpire's board shows: the score, sometimes the one before the last point, seldom something else. A mistake
 # lasts until the umpire mends it, so only its beginning is unlikely
@@ -164,7 +166,7 @@ def started(
 @dataclass
 class Clue:
     """What one rally of the video tells. p_end0: probability that the player at end 0 won it; server_end: the end the
-    serve came from; swapped: the ends are exchanged against the first point seen (who.py); point: probability that it
+    serve came from; swapped: which of the two ways of standing the outfits show, not which is the start's (who.py); point: probability that it
     is a point at all; fixed: the owner's word on the side that won."""
 
     p_end0: float | None = None
@@ -182,10 +184,10 @@ def _nll(p: float) -> float:
     return -math.log(min(max(p, 1e-4), 1 - 1e-4))
 
 
-def _seen(s: Score, c: Clue, flipped0: bool) -> float:
+def _seen(s: Score, c: Clue, turned: bool) -> float:
     cost = 0.0
     if c.swapped is not None:
-        cost += _nll(c.swapped_sure if (s.flipped != flipped0) == c.swapped else 1 - c.swapped_sure)
+        cost += _nll(c.swapped_sure if (s.flipped != turned) == c.swapped else 1 - c.swapped_sure)
     if c.server_end is not None:
         cost += _nll(c.server_sure if s.end_of(s.server) == c.server_end else 1 - c.server_sure)
     return cost
@@ -255,21 +257,32 @@ def usual_pause(clues: list[Clue]) -> float:
     return min(max(median(gaps), 0.5 * PAUSE_S), 2.0 * PAUSE_S) if len(gaps) >= 8 else PAUSE_S
 
 
+def _bell(x: float, middle: float, spread: float) -> float:
+    """The density of a time around its middle, log-normal."""
+    z = math.log(max(x, 0.1) / middle) / spread
+    return math.exp(-0.5 * z * z) / (max(x, 0.1) * spread * math.sqrt(2 * math.pi))
+
+
+def _between(gap: float, missed: int, usual: float) -> float:
+    """The density of the seconds between two points of a game, `missed` others played meanwhile."""
+    played = _bell(gap, (missed + 1) * usual + missed * RALLY_S, PAUSE_SPREAD / math.sqrt(missed + 1))
+    return (1 - ANY_PAUSE) * played + ANY_PAUSE / ANY_PAUSE_S
+
+
 @lru_cache(4096)
 def _pause(gap: float, missed: int, usual: float) -> float:
     """What it costs that `missed` points were played, unseen, in these `gap` seconds, against none: nothing fits in the
     usual pause. A pause says nothing else: were an unusual one held against the points around it, leaving a point out
     would be the cheaper reading."""
+    return math.log(_between(gap, 0, usual) / _between(gap, missed, usual))
 
-    def density(n: int, x: float) -> float:
-        middle, spread = (n + 1) * usual + n * RALLY_S, PAUSE_SPREAD / math.sqrt(n + 1)
-        x = max(x, 0.1)
-        z = math.log(x / middle) / spread
-        return (1 - ANY_PAUSE) * math.exp(-0.5 * z * z) / (
-            x * spread * math.sqrt(2 * math.pi)
-        ) + ANY_PAUSE / ANY_PAUSE_S
 
-    return math.log(density(0, gap) / density(missed, gap))
+@lru_cache(4096)
+def _rest(gap: float, usual: float) -> float:
+    """What it costs that a game ended in these `gap` seconds, against the same game going on: little is likelier after
+    a long pause, and a usual one leaves no time to change ends."""
+    same = _between(gap, 0, usual)
+    return math.log(same / ((1 - NO_REST) * _bell(gap, REST_S, REST_SPREAD) + NO_REST * same))
 
 
 @dataclass
@@ -292,20 +305,21 @@ def decode(
     margin: float = 25.0,
     known: list[tuple[int, int]] | None = None,
     board: list[Shown] | None = None,
+    turned: bool | None = None,
 ) -> Decoded:
     """The most likely winners of the rallies seen (beam search over the scores). `missed_cost`: per point put back,
     its winner free. `known`: the final scores of the video's first games, as many as the owner gave. `board`: what
-    the umpire's board showed before each rally ended, then after the last one."""
+    the umpire's board showed before each rally ended, then after the last one. `turned`: how the outfits' two ways of
+    standing go with the score's; both are tried when it is not said."""
     starts = start or started(fmt)
-    if len({s.flipped for s in starts}) == 2 and any(c.swapped is not None for c in clues):
-        # who stands where is told against the first point: each way of starting is decoded for itself
+    if turned is None and any(c.swapped is not None for c in clues):
+        # each way of starting is decoded for itself: the beam would keep the scores of one of them only
         got = [decode(clues, fmt, [s for s in starts if s.flipped == f], missed_cost, max_missed, keep, margin, known,
-                      board)
-               for f in (False, True)]  # fmt: skip
+                      board, t)
+               for f in sorted({s.flipped for s in starts}) for t in (False, True)]  # fmt: skip
         return min(got, key=lambda d: d.cost)
     if not clues:
         return Decoded([], [], [], [], 0.0)
-    flipped0 = starts[0].flipped
     known = known or []
     played = sum(starts[0].games)
     if board:
@@ -330,12 +344,12 @@ def decode(
 
     usual = usual_pause(clues)
     hows = range(HOWS) if board else (0,)
-    # cost, score, when the last rally ended, a point or not, and by how much the board is wrong
-    beam: dict[tuple, tuple] = {key(s, how): (0.0, s, None, (0, 0)) for s in starts for how in hows}
+    # cost, score, by how much the board is wrong, when the last rally ended, a point or not, and when the last point did
+    beam: dict[tuple, tuple] = {key(s, how): (0.0, s, (0, 0), None, None) for s in starts for how in hows}
     trail: list[dict] = []
     for i, c in enumerate(clues):
         # by how the score stood and how many points were missed since
-        layer = {k: (cost, s, k, 0) for k, (cost, s, _, _) in beam.items()}
+        layer = {k: (cost, s, k, 0) for k, (cost, s, *_) in beam.items()}
         before = list(layer.values())
         for m in range(1, max_missed + 1):
             nxt: dict = {}
@@ -352,32 +366,35 @@ def decode(
             layer = nxt
             before += nxt.values()
         step: dict = {}
+        ended = c.span and c.span[1]
 
         def put(k, v):
             if k not in step or v[0] < step[k][0]:
                 step[k] = v
 
         for cost, s, origin, m in before:
-            last, off = beam[origin][2:]
+            since, off, last, point = beam[origin][1:]
             how = origin[2]
             if board and not s.done:
                 more, off = _board(s, how, board[i], off)
                 cost += more
             if m == 0 and not c.kept and c.fixed is None:
-                put(key(s, how, off), (cost + _nll(1 - c.point), s, origin, 0, -1, s, c.span and c.span[1], off))
+                put(key(s, how, off), (cost + _nll(1 - c.point), s, origin, 0, -1, s, off, ended, point))
             if s.done:
                 continue
-            seen = _seen(s, c, flipped0) + _nll(c.point)
+            seen = _seen(s, c, turned) + _nll(c.point)
             if c.span is not None and last is not None:
                 seen += _pause(c.span[0] - last, m, usual)
+            if c.span is not None and point is not None and (s.games != since.games or since.points == (0, 0)):
+                seen += _rest(c.span[0] - point, usual)
             for w in (0, 1):
                 won = _won(s, c, w)
                 if won is not None:
                     s2 = win_point(s, w, fmt)
                     if leads(s2):
-                        put(key(s2, how, off), (cost + seen + won, s2, origin, m, w, s, c.span and c.span[1], off))
+                        put(key(s2, how, off), (cost + seen + won, s2, origin, m, w, s, off, ended, ended))
         if not step:  # the match was over: the owner's word changes nothing
-            step = {k: (cost, s, k, 0, -1, s, last, off) for k, (cost, s, last, off) in beam.items()}
+            step = {k: (cost, s, k, 0, -1, s, *more) for k, (cost, s, *more) in beam.items()}
         best = min(v[0] for v in step.values())
         ranked = sorted(((v[0], k) for k, v in step.items() if v[0] <= best + margin), key=lambda r: r[0])[:keep]
         step = {k: step[k] for _, k in ranked}
@@ -391,7 +408,7 @@ def decode(
             cost += missed_cost * left(s)
         if not s.done:
             cost += UNFINISHED + IN_GAME * any(s.points)
-        return cost + (_board(s, k[2], board[-1], trail[-1][k][7])[0] if board else 0.0)
+        return cost + (_board(s, k[2], board[-1], trail[-1][k][6])[0] if board else 0.0)
 
     k = min(trail[-1], key=end)
     out = Decoded([], [], [], [], trail[-1][k][0])
