@@ -14,7 +14,7 @@ import numpy as np
 
 from . import arcs as arcmod
 from . import ball as ballmod
-from . import ending, reading, ready
+from . import ending, reading, ready, second
 from .going import LIVELY, Going
 from .reading import BOUNCE, HIT, SERVE, SERVED, Chain, Event, Eye
 from .table import BALL_R, LENGTH, NET_Y, WIDTH
@@ -241,6 +241,8 @@ def rallies(stretches: list[Stretch], zone, ball, players, cam, fps: float, reac
         for r, after in zip(got, [*got[1:], None]):
             until = s.f1 / fps if after is None else after.f0 / fps - NEXT_S
             finish(r, max(until, r.f1 / fps + 0.3), ball, s, zone, players, eye, cam, fps)
+        for r in got:
+            second.bounces(r.events, s.track, s.f0, eye, fps)
         out += got
     return ready.played(out, players, cam, fps)
 

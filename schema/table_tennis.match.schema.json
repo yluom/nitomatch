@@ -27,6 +27,28 @@
         "text": {"type": "string", "description": "e.g. '11-7 9-11 4-2'"}
       }
     },
+    "followed": {
+      "type": "object",
+      "description": "Balls, and what became of them: points won, strokes that answered them, and attacks among these",
+      "properties": {"n": {"type": "integer"}, "won": {"type": "integer"}, "answered": {"type": "integer"}, "attacked": {"type": "integer"}}
+    },
+    "by_length": {
+      "type": "object",
+      "description": "By landing.length",
+      "properties": {"short": {"$ref": "#/$defs/followed"}, "two_bounces": {"$ref": "#/$defs/followed"}, "neutral": {"$ref": "#/$defs/followed"}, "long": {"$ref": "#/$defs/followed"}}
+    },
+    "height": {
+      "type": "object",
+      "properties": {
+        "value": {"type": ["number", "null"], "description": "The median"},
+        "n": {"type": "integer"},
+        "at": {
+          "type": "object",
+          "description": "low: under 0.10 m, middle: under 0.20 m, high: beyond",
+          "properties": {"low": {"$ref": "#/$defs/followed"}, "middle": {"$ref": "#/$defs/followed"}, "high": {"$ref": "#/$defs/followed"}}
+        }
+      }
+    },
     "landing": {
       "type": "object",
       "required": ["x", "y", "t", "depth", "lane"],
@@ -36,7 +58,12 @@
         "t": {"type": "number"},
         "depth": {"enum": ["short", "half_long", "long"], "description": "From the net: short under 0.50 m, half-long under 0.95 m, long beyond"},
         "lane": {"enum": ["left", "middle", "right"], "description": "As the player who receives sees it"},
-        "at": {"$ref": "#/$defs/place"}
+        "at": {"$ref": "#/$defs/place"},
+        "again": {"anyOf": [{"$ref": "#/$defs/place"}, {"type": "null"}], "description": "Where it would have bounced again if nobody had hit it, table metres (it may be past the end line). null: its flight does not tell"},
+        "length": {
+          "enum": ["short", "two_bounces", "neutral", "long", null],
+          "description": "long: first bounce within 0.15 m of the end line. Else, from the second bounce: short: more than 0.10 m inside the end line, two_bounces: within 0.10 m of it, inside or out, neutral: further out"
+        }
       }
     },
     "hit": {
@@ -195,6 +222,13 @@
         "rally_long": {"$ref": "#/$defs/ratio"},
         "rally_middle": {"$ref": "#/$defs/ratio"},
         "net_clearance": {"$ref": "#/$defs/mean"},
+        "serve_lengths": {"$ref": "#/$defs/by_length"},
+        "receive_lengths": {"$ref": "#/$defs/by_length"},
+        "heights": {
+          "type": "object",
+          "description": "Over the net's top, metres: the returns of serve, and all the pushes (a pushed return is in both)",
+          "properties": {"receive": {"$ref": "#/$defs/height"}, "push": {"$ref": "#/$defs/height"}}
+        },
         "behind_table": {"$ref": "#/$defs/mean", "description": "Metres behind the end line"},
         "footwork": {
           "type": ["object", "null"],

@@ -4,8 +4,20 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import LeadChart from '../components/LeadChart.vue'
+import LengthsKey from '../components/LengthsKey.vue'
 import Versus, { type Line } from '../components/Versus.vue'
-import { KINDS, pct, PHASES, type Match, type MatchPoint, type Mean, type PlayerStats, type Ratio } from '../lib/api'
+import {
+  KINDS,
+  LENGTHS,
+  pct,
+  PHASES,
+  type Followed,
+  type Match,
+  type MatchPoint,
+  type Mean,
+  type PlayerStats,
+  type Ratio,
+} from '../lib/api'
 
 const props = defineProps<{ match: Match }>()
 const emit = defineEmits<{ watch: [t: number] }>()
@@ -95,6 +107,43 @@ const shots = computed<Line[]>(() => [
   mean(t('tt.stats.clearance'), (p) => p.net_clearance, 'm'),
   mean(t('tt.stats.run'), (p) => p.run_per_point, 'm', 1),
 ])
+// the length of the serves and of the returns, the height of the returns and of the pushes: how many, and how many of
+// them the opponent attacked
+const ratio = (num: number, n: number): Ratio => ({ value: n ? num / n : null, num, n })
+const attacked = (get: (p: PlayerStats) => Followed) => {
+  const [a, b] = s.value.map(get).map((x) => (x.answered ? `${x.attacked}/${x.answered}` : '–'))
+  return t('tt.stats.attacked', { a, b })
+}
+const far = (which: 'serve_lengths' | 'receive_lengths'): Line[] =>
+  LENGTHS.map((k) =>
+    share(
+      t(`tt.stats.ballLength.${k}`),
+      (p) =>
+        ratio(
+          p[which]![k].n,
+          LENGTHS.reduce((sum, l) => sum + p[which]![l].n, 0),
+        ),
+      attacked((p) => p[which]![k]),
+    ),
+  )
+const measured = computed(() => s.value.every((p) => p.serve_lengths && p.receive_lengths && p.heights))
+const serveLengths = computed(() => (measured.value ? far('serve_lengths') : []))
+const receiveLengths = computed(() => (measured.value ? far('receive_lengths') : []))
+const heights = computed<Line[]>(() => {
+  if (!measured.value) return []
+  const cm = (which: 'receive' | 'push') => (p: PlayerStats) => {
+    const h = p.heights![which]
+    return { value: h.value == null ? null : 100 * h.value, n: h.n }
+  }
+  return (['receive', 'push'] as const).flatMap((k) => [
+    mean(t(`tt.stats.height.${k}`), cm(k), 'cm', 0),
+    share(
+      t(`tt.stats.high.${k}`),
+      (p) => ratio(p.heights![k].at.high.n, p.heights![k].n),
+      attacked((p) => p.heights![k].at.high),
+    ),
+  ])
+})
 const SPINS = ['topspin', 'backspin'] as const
 const spins = computed<Line[]>(() =>
   s.value.every((p) => p.spins)
@@ -172,6 +221,19 @@ const FIGURES = computed(() => [
       <section class="panel">
         <h2>{{ t('tt.stats.ends') }}</h2>
         <Versus :lines="ends" :names="names" />
+      </section>
+      <section v-if="measured" class="panel">
+        <h2>{{ t('tt.stats.serveLengths') }}</h2>
+        <LengthsKey />
+        <Versus :lines="serveLengths" :names="names" />
+        <h2>{{ t('tt.stats.receiveLengths') }}</h2>
+        <Versus :lines="receiveLengths" :names="names" />
+        <small>{{ t('tt.stats.ballLengthHelp') }}</small>
+      </section>
+      <section v-if="measured" class="panel">
+        <h2>{{ t('tt.stats.heights') }}</h2>
+        <Versus :lines="heights" :names="names" />
+        <small>{{ t('tt.stats.heightsHelp') }}</small>
       </section>
       <section class="panel">
         <h2>{{ t('tt.stats.shots') }}</h2>
