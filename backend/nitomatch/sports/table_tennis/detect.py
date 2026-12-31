@@ -62,7 +62,7 @@ PEOPLE_IMGSZ = 960  # the players are the largest people of the picture: half th
 ROOM = (2.2, 2.6, -0.45, 1.5)  # metres: beside the table, behind it, and the heights over it, where the ball may be
 AROUND = (1.0, 1.6, -0.3, 1.2)  # the same, closer: where a lost ball is looked for first
 CROSSING = (0.5, 0.9, -0.1, 0.9)  # closer still: every ball of a rally goes by here at each stroke
-VERSION = 6
+VERSION = 7
 
 
 def work_scale(height: int, ball_px: float = BALL_PX) -> float:

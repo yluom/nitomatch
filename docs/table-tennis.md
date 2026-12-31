@@ -166,8 +166,10 @@ but only in the picture: they are not used here yet.
 
 WASB, a network that reads three pictures at once, with the weights that Kienzle et al. (University of Augsburg)
 trained on 1080p table tennis matches ([KieDani/UpliftingTableTennis](https://github.com/KieDani/UpliftingTableTennis),
-GPL-3.0). Three things learnt on the way:
+GPL-3.0). Four things learnt on the way:
 
+- it learnt from pictures in RGB, and OpenCV reads them in BGR: with red and blue exchanged it still finds most balls,
+  but it is less sure of them;
 - only the middle one of its three heat maps was trained: the first and the last say nothing, so each frame needs its
   own pass;
 - its three pictures must be about a twenty-fifth of a second apart: closer, a ball tossed for a serve hardly moves and
