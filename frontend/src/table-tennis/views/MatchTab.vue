@@ -4,8 +4,10 @@
 // again on the server, the score that follows with it.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AlsoChanged from '../components/AlsoChanged.vue'
 import GameScores from '../components/GameScores.vue'
 import LivePanel from '../components/LivePanel.vue'
+import type { Change } from '../lib/changes'
 import { clock, type Match, type MatchPoint, type Settings, type Side } from '../lib/api'
 import { AFTER_S, BEFORE_S, doubtful, howKey, keyOf, pointAt } from '../lib/play'
 
@@ -19,8 +21,12 @@ const props = defineProps<{
   note?: string
   /** a time to open the video at (a stroke picked in another tab) */
   at?: number | null
+  /** the other points the last correction changed */
+  also: Change[]
 }>()
 const emit = defineEmits<{
+  /** the other points changed were looked at */
+  seen: []
   correct: [changes: Partial<Pick<Settings, 'point_overrides' | 'game_scores'>>]
   replay: [point: number]
 }>()
@@ -250,6 +256,15 @@ const scoreOf = (p: MatchPoint) => `${p.score_before.points[0]} – ${p.score_be
         </button>
       </div>
       <p v-if="!shown.length" class="muted">{{ t('tt.points.empty') }}</p>
+      <AlsoChanged
+        v-if="also.length"
+        :changes="also"
+        :names="names"
+        :editable="editable"
+        @watch="seek($event.t0 - BEFORE_S)"
+        @back="said($event.point, $event.back)"
+        @close="emit('seen')"
+      />
       <ol ref="list" class="points">
         <li v-for="{ p, i } in shown" :key="p.id" :data-point="i" :class="[`w${p.winner}`, { on: i === current }]">
           <button type="button" class="go-to" @click="watchPoint(p)">
