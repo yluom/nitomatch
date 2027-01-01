@@ -136,6 +136,10 @@ one. A correction or another HUD made afterwards does not change it; the page th
 point the analysis missed is not in it, and the page says how many the score tells are missing. It is kept beside the
 whole video, as `condensed.mp4`.
 
+**The long rallies** make a second video, `long-rallies.mp4`, beside the condensed match: the owner says how many strokes at least, from 5 to 8, and sees how many rallies and
+how much video that makes. Strokes are counted, not seconds: a slow rally is not a long one. Another number
+of strokes replaces this video, never the condensed match.
+
 ## The 3D replay
 
 Drawn in the browser from `match.json` and the players' tracks (`frontend/src/table-tennis/lib/world.ts` and `replay/`),

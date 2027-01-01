@@ -16,6 +16,7 @@ const emit = defineEmits<{
   correct: [changes: Partial<Settings>]
   redraw: [hud: HudOptions]
   condensed: []
+  longRallies: [minStrokes: number]
   cancel: []
 }>()
 const { t } = useI18n()
@@ -38,6 +39,15 @@ const draw = (look: HudOptions, s: Scene, signal: AbortSignal) => api.hudPreview
       :match="match"
       :busy="busy"
       @make="emit('condensed')"
+      @cancel="emit('cancel')"
+    />
+    <CondensedMatch
+      :id="id"
+      long
+      :job="job"
+      :match="match"
+      :busy="busy"
+      @make="emit('longRallies', $event)"
       @cancel="emit('cancel')"
     />
     <section class="panel">

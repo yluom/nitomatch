@@ -67,9 +67,10 @@ async function redraw(hud: HudOptions) {
     alert((e as Error).message)
   }
 }
-async function condensed() {
+/** the condensed match, or the long rallies when a number of strokes is given */
+async function pointsVideo(minStrokes?: number) {
   try {
-    job.value = await api.makeCondensed(id.value)
+    job.value = minStrokes ? await api.makeLongRallies(id.value, minStrokes) : await api.makeCondensed(id.value)
     refresh()
   } catch (e) {
     alert((e as Error).message)
@@ -203,7 +204,8 @@ const tracks = (t0: number, t1: number, every: number) => api.tracks(id.value, M
           :busy="running"
           @correct="correct"
           @redraw="redraw"
-          @condensed="condensed"
+          @condensed="pointsVideo()"
+          @long-rallies="pointsVideo"
           @cancel="cancel"
         />
       </template>

@@ -436,13 +436,22 @@ export default {
   },
   condensed: {
     title: 'Condensed match',
+    long: 'Long rallies',
+    atLeast: 'Strokes at least',
     help: 'The points one after the other, with the sound and the HUD, without the waiting. One second is kept before each point, two after.',
+    helpLong: 'The long rallies only, in a video of their own: the condensed match stays as it is.',
     instead: 'instead of {whole}',
     missing:
       'Only the points of the list are in it: a point the analysis did not see will be missing from the video too.',
+    missingLong:
+      'A long rally that the analysis read too short will be missing from the video. A warm-up that was filmed may slip in: “Not a point”, in the Match tab, takes it out.',
     missed: 'From the score, {n} is missing. | From the score, {n} are missing.',
     make: 'Make the condensed match',
-    making: 'Making the condensed match…',
+    makeLong: 'Make the video of the long rallies',
+    ready: 'Video ready:',
+    madeLong: 'long rallies, {n} strokes or more',
+    replaced: 'the next one will replace it',
+    making: 'Making the video of the points…',
     stop: 'Stop',
     download: 'Download ({mb} MB)',
     watch: 'Watch',

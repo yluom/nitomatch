@@ -39,6 +39,16 @@ def test_close_points_are_not_shown_twice_and_the_video_ends_are_kept_to():
     assert condensed.spans([], 30, 3000) == []
 
 
+def test_the_long_rallies_alone_keep_their_number_and_their_score():
+    match = made_match((3, 4), (8, 9), (11, 12))
+    for point, strokes in zip(match["points"], (3, 6, 9), strict=True):
+        point["strokes"] = strokes
+    assert condensed.longer(match, 1) == match
+    assert condensed.longer(match, 6)["points"] == match["points"][1:]
+    assert condensed.longer(match, 10)["points"] == []
+    assert len(match["points"]) == 3
+
+
 def write_match(path, sound=True):
     """A video whose grey says the second it is at, and whose sound is a tone from 10 to 12 s."""
     silent = path.with_name("silent.mp4")
@@ -176,3 +186,45 @@ def test_the_job_makes_it_and_says_when_a_correction_came_since(store):
     store.draw_condensed(store.ident)
     job = ended(store)
     assert job["condensed"]["points"] == 1 and not job["condensed"]["stale"]
+
+
+@needs_ffmpeg
+def test_the_job_makes_the_long_rallies_alone_and_follows_them(store):
+    app = FastAPI()
+    app.include_router(build_router(store))
+    web, url = TestClient(app), f"/api/table-tennis/jobs/{store.ident}"
+
+    def read(*strokes):
+        match = made_match((3, 4), (11, 11.8))
+        for point, n in zip(match["points"], strokes, strict=True):
+            point["strokes"] = n
+        (store.dir(store.ident) / "match.json").write_text(json.dumps(match), encoding="utf-8")
+        return match
+
+    store.engine.run = lambda *a, **k: None  # match.json is written here
+    store.update(store.ident, status="done", settings={"corners": BEHIND, "point_overrides": {}, "hud": NOTHING})
+    match = read(3, 7)
+    web.post(f"{url}/condensed")
+    whole = ended(store)["condensed"]
+    assert whole["points"] == 2
+    assert web.get(f"{url}/long-rallies").status_code == 404
+    assert web.post(f"{url}/long-rallies", json={"min_strokes": 1}).status_code == 422  # every point: the other video
+    assert web.post(f"{url}/long-rallies", json={"min_strokes": 8}).status_code == 400  # no rally that long
+    assert web.post(f"{url}/long-rallies", json={"min_strokes": 6}).status_code == 200
+    job = ended(store)
+    assert job["long_rallies"]["points"] == 1 and job["long_rallies"]["min_strokes"] == 6
+    shown = seconds_shown(store.dir(store.ident) / condensed.LONG_NAME)
+    assert len(shown) == 4 * FPS and shown.min() > 8  # the second point alone: the first ends before 7 s
+    sent = web.get(f"{url}/long-rallies", params={"download": True})
+    assert "final-long-rallies.mp4" in sent.headers["content-disposition"]
+    # the condensed match is still there, as it was
+    assert job["condensed"] == whole
+    assert len(seconds_shown(store.dir(store.ident) / condensed.NAME)) == round(8.2 * FPS)
+
+    store.correct(store.ident, {"point_overrides": {}})
+    job = ended(store)
+    assert not job["long_rallies"]["stale"] and not job["condensed"]["stale"]  # the same rallies
+    match["points"][0]["strokes"] = 6
+    (store.dir(store.ident) / "match.json").write_text(json.dumps(match), encoding="utf-8")
+    store.correct(store.ident, {"point_overrides": {}})
+    assert ended(store)["long_rallies"]["stale"]  # one more is long now

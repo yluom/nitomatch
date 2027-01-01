@@ -2,7 +2,8 @@
 after it, drawn as the whole video is (hud.py) and with their sound.
 
 It is made from the results as they stand, so it follows the owner's corrections: a rally said not to be a point is
-not in it, and the score it shows is the corrected one. A point the analysis missed is not in it either."""
+not in it, and the score it shows is the corrected one. A point the analysis missed is not in it either. The long
+rallies alone (`longer`) make a second video, beside the first."""
 
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ import numpy as np
 
 from .hud import Hud, _tracks
 
-NAME = "condensed.mp4"
+NAME, LONG_NAME = "condensed.mp4", "long-rallies.mp4"
 # as the page does when it plays the points back to back (frontend/src/table-tennis/lib/play.ts)
 BEFORE_S, AFTER_S = 1.0, 2.2
 RATE, CHANNELS = 48000, 2
@@ -36,6 +37,11 @@ def spans(points: list[dict], fps: float, total: int) -> list[tuple[int, int]]:
         elif last > first:
             out.append((first, last))
     return out
+
+
+def longer(match: dict, strokes: int) -> dict:
+    """The match with only its rallies of at least `strokes` strokes: each keeps its number and its score."""
+    return {**match, "points": [p for p in match["points"] if p["strokes"] >= strokes]}
 
 
 def seconds(match: dict) -> float:
@@ -105,8 +111,8 @@ def _sound(video: Path, pieces: list[tuple[int, int]], fps: float, out: Path) ->
     return True
 
 
-def render(video: Path, folder: Path, match: dict, hud: dict | None, progress=None) -> dict:
-    """`folder`/condensed.mp4, whole or not at all; what the job keeps of it."""
+def render(video: Path, folder: Path, match: dict, hud: dict | None, progress=None, name: str = NAME) -> dict:
+    """`folder`/`name`, whole or not at all; what the job keeps of it."""
     from nitobad.cancel import checkpoint
     from nitobad.outputs import whole
     from nitobad.video import Capture, VideoWriter
@@ -125,7 +131,7 @@ def render(video: Path, folder: Path, match: dict, hud: dict | None, progress=No
         heard = _sound(video, pieces, fps, sound)
         drawer = Hud(match, _tracks(folder), hud, W, H, fps)
         total, n = sum(b - a for a, b in pieces), 0
-        with whole(folder / NAME) as new:
+        with whole(folder / name) as new:
             writer = VideoWriter(new, W, H, fps, audio_from=sound if heard else None)
             try:
                 for first, last in pieces:
@@ -157,6 +163,6 @@ def render(video: Path, folder: Path, match: dict, hud: dict | None, progress=No
     return {
         "points": len(match["points"]),
         "duration_s": round(total / fps, 1),
-        "bytes": (folder / NAME).stat().st_size,
+        "bytes": (folder / name).stat().st_size,
         "stamp": stamp(match),
     }
