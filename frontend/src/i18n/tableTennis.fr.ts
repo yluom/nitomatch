@@ -258,6 +258,18 @@ export default {
   depth: { short: 'Court', half_long: 'Mi-long', long: 'Long' },
   lane: { left: 'gauche', middle: 'milieu', right: 'droite' },
   zone: '{depth}, {lane}',
+  also: {
+    title:
+      'Ta correction a aussi changé les points supposés manqués | Ta correction a aussi changé un autre point | Ta correction a aussi changé {n} autres points',
+    why: 'Tout le score est recalculé, pour que chaque manche finisse comme il faut. Vérifie que ces points sont justes.',
+    gone: 'N’est plus compté (il était pour {name})',
+    new: 'Maintenant compté, pour {name}',
+    missed:
+      'Plus de point manqué avant celui-ci | Un point manqué avant celui-ci ? | {n} points manqués avant celui-ci ?',
+    watch: 'Revoir',
+    back: 'Remettre comme avant',
+    ok: 'OK',
+  },
   live: {
     point: 'Point {n}',
     game: 'Manche {n}',

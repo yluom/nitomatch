@@ -275,7 +275,8 @@ do better or worse. What to expect:
 
 - **about four winners in five are right**, among the points found. Who won is decided by the last ball, the fastest and the worst seen of
   the rally: did it touch the table's edge, the net's tape, or nothing? The page marks the points it is less sure of;
-  a click corrects one;
+  a click corrects one. The whole score is then worked out again, and another point may change so that the game still ends
+  as it should: the page lists those, to watch again or to put back;
 - **the score follows the winners**, so one or two mistakes can turn a close game over. Giving the real score of a game
   (below the video, `game_scores`) puts it right in a few seconds: the points that lead there are looked for. It is the
   score that is mended; which point was read wrong may still be guessed badly;

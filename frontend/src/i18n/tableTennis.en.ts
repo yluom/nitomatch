@@ -258,6 +258,18 @@ export default {
   depth: { short: 'Short', half_long: 'Half-long', long: 'Long' },
   lane: { left: 'left', middle: 'middle', right: 'right' },
   zone: '{depth}, {lane}',
+  also: {
+    title:
+      'Your correction also changed the points supposed missed | Your correction also changed another point | Your correction also changed {n} other points',
+    why: 'The whole score is worked out again, so that each game ends as it should. Check that these are right.',
+    gone: 'No longer counted (it was won by {name})',
+    new: 'Now counted, won by {name}',
+    missed:
+      'No point missed before this one any more | A point missed before this one? | {n} points missed before this one?',
+    watch: 'Watch',
+    back: 'Put it back',
+    ok: 'OK',
+  },
   live: {
     point: 'Point {n}',
     game: 'Game {n}',

@@ -9,6 +9,7 @@ import { useRoute, useRouter } from 'vue-router'
 import RoomError from '../../components/RoomError.vue'
 import '../table-tennis.css'
 import { api, type Job, type Match, type Settings } from '../lib/api'
+import { changes, type Change } from '../lib/changes'
 import type { HudOptions } from '../lib/hud'
 import { timeLeft } from '../lib/left'
 import CoachTab from './CoachTab.vue'
@@ -40,6 +41,8 @@ async function refresh() {
     const stamp = j.finished_at || 0
     if (j.status === 'done' && (stamp !== loadedAt || !match.value)) {
       match.value = await api.match(id.value)
+      if (before) also.value = changes(before, match.value)
+      before = null
       loadedAt = stamp
     }
   } catch (e) {
@@ -48,12 +51,17 @@ async function refresh() {
   clearTimeout(timer)
   if (running.value) timer = window.setTimeout(refresh, 1200)
 }
+/** what the last correction changed beyond what was asked, and the match it is measured against */
+const also = ref<Change[]>([])
+let before: Match | null = null
 const running = computed(() => job.value?.status === 'queued' || job.value?.status === 'processing')
 
 /** a correction: the results computed again from what was read, then shown */
-async function correct(changes: Partial<Settings>) {
+async function correct(asked: Partial<Settings>) {
   try {
-    job.value = await api.correct(id.value, changes)
+    job.value = await api.correct(id.value, asked)
+    also.value = []
+    before = asked.point_overrides || asked.game_scores ? match.value : null
     refresh()
   } catch (e) {
     alert((e as Error).message)
@@ -82,6 +90,8 @@ async function cancel() {
 onMounted(refresh)
 onUnmounted(() => clearTimeout(timer))
 watch(id, () => {
+  also.value = []
+  before = null
   match.value = null
   loadedAt = 0
   refresh()
@@ -186,7 +196,9 @@ const tracks = (t0: number, t1: number, every: number) => api.tracks(id.value, M
           :match="match"
           :editable="!running"
           :note="note"
+          :also="also"
           :at="at"
+          @seen="also = []"
           @correct="correct"
           @replay="replay"
         />
