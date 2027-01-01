@@ -3,11 +3,14 @@
 One camera at 30 or 60 pictures a second does not show the racket's angle nor the ball turning. What it shows is enough
 for the words coaches use: how fast the ball leaves, how hard it is pulled down (a topspin dives, a cut ball floats),
 where it was hit (over the table or metres behind it, low or high), how fast it had come and how soon after its bounce
-it was hit. The body shows the rest: the hand climbs through a topspin or a flick, and stays level in a push or a
-block. A stroke whose flight was not seen well, by a player who was not either, keeps the plain name `stroke`.
+it was hit. The body shows the rest: the hand climbs through a topspin or a flick, stays level in a push or a block,
+and goes faster through an attack than through either. A stroke whose flight was not seen well, by a player who was not
+either, keeps the plain name `stroke`.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -26,11 +29,26 @@ CUT_KMH = 30.0  # a ball that floats faster than this was hit flat, or its fligh
 # The hand's climb, in metres over the hips, from its lowest before the contact to its highest after: settled on 102
 # strokes labelled by eye in four videos, checked on the 35 of a fifth
 CLIMB_S = 0.3  # looked at this long before and after the contact
+# ... its speed, over a tenth of a second, as the poses are read ten times a second. Under it, a push or a block; over
+# it, an attack: right for 59 of the 63 strokes labelled by eye it was settled on, and 26 of 27 of a match kept aside
+SPEED_S, QUICK = 0.1, 2.0  # seconds, metres a second
+HARD_KMH = 25.0  # slower, even a ball that dives was not attacked
 LIFTED = 0.32
+# What an attack is called once the pose was read on every picture around the contact (gestures.py): a topspin climbs,
+# fast; a block is held, low; a drive goes through the ball. Settled on 47 strokes of three matches named by a player and
+# checked on 66 of three others. That a block does not climb was added after 35 more: docs/table-tennis.md
+RISES, FAST, HELD = 0.25, 2.9, 3.5  # metres; metres a second over a tenth of a second, then from a picture to the next
+ATTACKS = ("flick", "topspin", "drive", "block", "smash")
+HALF_S, RATE = 0.14, 30.0  # the pictures read: this long before and after the contact, so many a second
 FAST_IN_KMH, SOON_S = 38.0, 0.16  # a block meets a fast ball, just after its bounce
 FLAT_KMH = 37.0  # a level stroke this fast is no push
 SHORT_M = 0.8  # a ball that bounces this far from the end line is short: lifted over the table, it is flicked
 SHOULDERS, ELBOWS, WRISTS, HIPS = (5, 6), (7, 8), (9, 10), (11, 12)
+
+
+def pace(fps: float) -> int:
+    """Frames from one picture read around a contact to the next."""
+    return max(1, int(round(fps / RATE)))
 
 
 def speed_kmh(e: Event, serve: bool = False) -> float | None:
@@ -64,9 +82,21 @@ def height(a: Event, b: Event | None, fps: float) -> float | None:
     return float(max(a.p[2], b.p[2], a.p[2] + vz * top + 0.5 * a.fall * top**2))
 
 
-def climb(e: Event, poses: np.ndarray, pos: np.ndarray, hand: str, eye, fps: float) -> float | None:
-    """How far the racket's hand climbs through the stroke (metres, against the hips). `poses` (n, 17, 3): the player's
-    joints on every frame of the video, `pos`: where they stand on the floor, `eye`: reading.Eye."""
+@dataclass
+class Swing:
+    """What the racket's hand does through a stroke, against the hips."""
+
+    climb: float  # how far it goes up, in metres
+    speed: float | None = None  # the fastest it goes, in metres a second
+    peak: float | None = None  # the same from one picture to the next, None when they were not all read
+
+
+def swing(
+    e: Event, poses: np.ndarray, pos: np.ndarray, hand: str, eye, fps: float, close: bool = False
+) -> Swing | None:
+    """The hand's way around the contact, None when it was not seen. `poses` (n, 17, 3): the player's joints on every
+    frame of the video, `pos`: where they stand on the floor, `eye`: reading.Eye, `close`: whether the poses around
+    the contact were read on every picture (gestures.py) and not guessed between two."""
     at = np.array([pos[0], pos[1], 0.3])
     metre = (eye.project(at + [0, 0, 0.2]) - eye.project(at)) / 0.2
     size = float(metre @ metre)
@@ -76,21 +106,45 @@ def climb(e: Event, poses: np.ndarray, pos: np.ndarray, hand: str, eye, fps: flo
     kp = poses[a : f + half + 1]
     if size < 1e-6 or not 0 <= f - a < len(kp):
         return None
-    up = (kp[:, w, :2] - kp[:, HIPS, :2].mean(axis=1)) @ metre / size
-    up[~((kp[:, w, 2] > 0.25) & (kp[:, HIPS, 2] > 0.25).all(axis=1))] = np.nan
+    way = kp[:, w, :2] - kp[:, HIPS, :2].mean(axis=1)
+    way[~((kp[:, w, 2] > 0.25) & (kp[:, HIPS, 2] > 0.25).all(axis=1))] = np.nan
+    up = way @ metre / size
     before, after = up[: f - a + 1], up[f - a :]
     if not np.isfinite(before).any() or not np.isfinite(after).any():
         return None
-    return float(np.nanmax(after) - np.nanmin(before))
+    seen_as = ((eye.project(at + 0.2 * np.eye(3)) - eye.project(at)) / 0.2).T  # pixels per metre each way in space
+    # the shortest way in space that shows as it does: what goes to or from the camera is not seen
+    there = way @ np.linalg.pinv(seen_as).T
+
+    def fastest(path: np.ndarray, step: int) -> float | None:
+        gone = np.linalg.norm(path[step:] - path[:-step], axis=1) / (step / fps)
+        return float(np.nanmax(gone)) if np.isfinite(gone).any() else None
+
+    k = int(round(HALF_S * fps))
+    peak = fastest(there[max(0, f - a - k) : f - a + k + 1], pace(fps)) if close else None
+    return Swing(float(np.nanmax(after) - np.nanmin(before)), fastest(there, max(1, int(round(SPEED_S * fps)))), peak)
 
 
-def kind(events: list[Event], i: int, fps: float, climbed: float | None = None) -> str:
-    """The kind of the stroke `events[i]`. `climbed`: how far the hand climbed (`climb`), None when it was not seen."""
+def kind(events: list[Event], i: int, fps: float, hand: Swing | None = None, close: Swing | None = None) -> str:
+    """The kind of the stroke `events[i]`. `hand`: what the racket's hand did (`swing`), None when it was not seen;
+    `close`: the same from every picture around the contact, which tells the attacks from one another."""
+    name = _told(events, i, fps, hand)
+    if name not in ATTACKS or close is None or close.peak is None or close.speed is None:
+        return name
+    if close.climb >= RISES and close.speed >= FAST:
+        return "flick" if name == "flick" else "topspin"
+    if name == "smash":
+        return name
+    return "block" if close.peak < HELD and close.climb < RISES else "drive"
+
+
+def _told(events: list[Event], i: int, fps: float, hand: Swing | None) -> str:
+    """The kind that the ball and ten poses a second tell."""
     e = events[i]
     if e.kind == SERVE:
         return "serve"
     v = speed_kmh(e)
-    if v is None and climbed is None:
+    if v is None and hand is None:
         return "stroke"
     nxt = events[i + 1] if i + 1 < len(events) else None
     prev = events[i - 1] if i else None
@@ -99,27 +153,33 @@ def kind(events: list[Event], i: int, fps: float, climbed: float | None = None) 
     T = (nxt.f - e.f) / fps if nxt is not None else 0.0
     wait = (e.f - prev.f) / fps if prev is not None and not prev.hidden else None
     fast_in = speed_kmh(came) if came is not None else None
+    quick = None if hand is None or hand.speed is None else hand.speed >= QUICK
+    lifted = hand is not None and hand.climb >= LIFTED
+    # the hand may go fast through a push too, but then the ball goes slowly, or floats
+    hard = quick and (v is None or v >= CUT_KMH or (v >= HARD_KMH and e.fall <= DIVES))
     if v is not None:
         top = height(e, nxt, fps)
         if top is not None and top > 1.15 and behind > 0.8:
             return "lob"
         if v >= 72 and e.p[2] > 0.38 and e.fall > -16:
             return "smash"
-        if behind > 1.3 and v < 55 and e.fall > -8.5 and (climbed is None or climbed < LIFTED):
+        if behind > 1.3 and v < 55 and e.fall > -8.5 and not lifted:
             return "chop"
     soon = wait is not None and wait < SOON_S and behind < 1.0 and (fast_in or 0) > FAST_IN_KMH
-    if climbed is not None:
-        if climbed >= LIFTED:
+    if hand is not None:
+        if lifted:
             seen = prev is not None and prev.kind == BOUNCE and not prev.hidden
             deep = (prev.p[1] if e.end == 0 else LENGTH - prev.p[1]) if seen else 0.0
             return "flick" if behind < 0.12 and deep > SHORT_M else "topspin"
+        if hard:
+            return "topspin" if v is not None and e.fall <= DIVES else "drive"
         if soon:
             return "block"
         if v is None:  # the ball died in the net, or was lost: what came tells
             return "stroke" if fast_in is None else "push" if fast_in < CUT_KMH else "block"
         if e.fall <= -13.5 and v >= 30:
             return "topspin"
-        return "drive" if v >= FLAT_KMH else "push"
+        return "drive" if v >= FLAT_KMH and quick is None else "push"
     if behind < 0.12 and v >= 26 and e.fall > -26:
         return "flick"
     if soon and v < 55:
