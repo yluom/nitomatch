@@ -38,7 +38,8 @@ from .table import BALL_R, LENGTH, NET_H, NET_Y, WIDTH, Table, zone
 from .whereabouts import whereabouts
 
 Progress = Callable[[str, float], None]
-VERSION = 6  # of the events cache
+VERSION = 7  # of the events cache
+BOARD_FIRST = 0.5  # what a rally says of its winner, in log odds, once the umpire's board is read: it is seldom wrong
 BOARD_SURE = 0.95  # of who won a point, when the umpire's board says so too
 FORMAT_VERSION = "1.0"  # of match.json: a minor change only adds fields
 SIDES = ("A", "B")
@@ -278,6 +279,12 @@ def run(video: Path, out_dir: Path, settings: dict, progress: Progress = _noop, 
 
 
 # ------------------------------------------------------------- match.json
+def _behind_the_board(p: float) -> float:
+    """What is left of how sure a rally is of its winner when the umpire's board is read: the same winner, less sure."""
+    a, b = p**BOARD_FIRST, (1 - p) ** BOARD_FIRST
+    return a / (a + b)
+
+
 def clue_of(r: events.Rally, before: events.Rally | None, fps: float) -> Clue:
     """What a rally says to the score."""
     seen = sum(1 for e in r.events if not e.hidden)
@@ -414,6 +421,10 @@ def build(got: dict, job: TableTennisSettings) -> dict:
         if s is not None:
             c.swapped, c.swapped_sure = s
     shown = board.shown(got.get("board"), [c.span for c in clues if c.span])
+    if shown:
+        for c in clues:
+            if c.p_end0 is not None:
+                c.p_end0 = _behind_the_board(c.p_end0)
     dec = decode(clues, fmt, job.start(), known=job.known(), board=shown)
     hands = _hands(kept, dec, pl, job)
     points = []
