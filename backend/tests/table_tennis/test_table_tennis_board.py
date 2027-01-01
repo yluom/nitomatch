@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
-from nitomatch.sports.table_tennis import board
+from nitomatch.sports.table_tennis import analyse, board
 from nitomatch.sports.table_tennis.scoring import Clue, Format, Shown, decode, replay, started
 
 needs_weights = pytest.mark.skipif(not board.WEIGHTS.exists(), reason="the reader's weights are not downloaded")
@@ -29,11 +29,12 @@ def picture(score, at=(200, 150), size=0.8) -> np.ndarray:
 @needs_weights
 def test_the_board_is_found_and_read_wherever_it_is():
     times = np.arange(len(SCORES)) * 10.0
-    got = board.place(times, [board.seen(picture(s)) for s in SCORES])
-    assert got is not None and not got.dark
+    (got,) = board.places(times, [board.seen(picture(s)) for s in SCORES])
+    assert not got.dark
     assert abs(got.left[0] - 197) < 12 and abs(got.right[0] - 257) < 12
     # the umpire pushes it a little; twice a second, each score stays a while
-    looks = np.stack([board.look(picture(s, at=(203, 148)), got) for s in SCORES for _ in range(4)])
+    sites, _ = board.sites_of([got])
+    looks = np.stack([board.look(picture(s, at=(203, 148)), sites) for s in SCORES for _ in range(4)])
     read = board.settle(looks)[::4]
     right = [(int(a), int(b)) == s for (a, _, b, _), s in zip(read, SCORES)]
     assert sum(right) >= len(SCORES) - 1
@@ -42,11 +43,11 @@ def test_the_board_is_found_and_read_wherever_it_is():
 @needs_weights
 def test_no_board_is_made_up():
     times = np.arange(len(SCORES)) * 10.0
-    assert board.place(times, [board.seen(picture((7, 3))) for _ in SCORES]) is None  # numbers that never change
-    assert board.place(times, [np.zeros((0, 6), np.float32) for _ in SCORES]) is None
+    assert not board.places(times, [board.seen(picture((7, 3))) for _ in SCORES])  # numbers that never change
+    assert not board.places(times, [np.zeros((0, 6), np.float32) for _ in SCORES])
     rng = np.random.default_rng(0)
     noise = [(int(a), int(b)) for a, b in rng.integers(0, 12, (40, 2))]  # two clocks, not a score
-    assert board.place(np.arange(40) * 10.0, [board.seen(picture(s)) for s in noise]) is None
+    assert not board.places(np.arange(40) * 10.0, [board.seen(picture(s)) for s in noise])
 
 
 def site(x, y, numbers, tall=20.0):
@@ -72,21 +73,21 @@ def test_a_banner_with_a_row_for_each_player():
     games_a, games_b, a, b = zip(*BANNER)
     times = np.arange(len(BANNER)) * 40.0
     rows = [site(480, 950, games_a), site(550, 950, a), site(480, 1000, games_b), site(550, 1000, b)]
-    got = board.place(times, looks_of(*rows))
-    assert got is not None and got.left == (550, 950) and got.right == (550, 1000)
+    (got,) = board.places(times, looks_of(*rows))
+    assert got.left == (550, 950) and got.right == (550, 1000)
     # with one row only, its games and its points are not a score
-    assert board.place(times, looks_of(*rows[:2])) is None
-    assert board.place(times, looks_of(*rows[2:])) is None
+    assert not board.places(times, looks_of(*rows[:2]))
+    assert not board.places(times, looks_of(*rows[2:]))
     # nor are they the other way round
-    assert board.place(times, looks_of(site(480, 950, a), site(550, 950, games_a))) is None
+    assert not board.places(times, looks_of(site(480, 950, a), site(550, 950, games_a)))
 
 
-def test_two_boards_that_do_not_agree_are_no_board():
+def test_the_boards_of_two_tables_are_both_kept():
     a, b = [r[2] for r in BANNER], [r[3] for r in BANNER]
     times = np.arange(len(BANNER)) * 40.0
     first, second = [site(200, 100, a), site(260, 100, b)], [site(900, 500, b), site(960, 500, a)]
-    assert board.place(times, looks_of(*first)) is not None
-    assert board.place(times, looks_of(*first, *second)) is None
+    assert len(board.places(times, looks_of(*first))) == 1
+    assert {b.left[0] for b in board.places(times, looks_of(*first, *second))} == {200, 900}
 
 
 @needs_weights
@@ -100,22 +101,40 @@ def test_a_banner_is_read():
             cv2.putText(im, str(points), (260, y), cv2.FONT_HERSHEY_SIMPLEX, 0.8, 235, 2, cv2.LINE_AA)
         return im
 
-    got = board.place(np.arange(len(BANNER)) * 40.0, [board.seen(banner(r)) for r in BANNER])
-    assert got is not None and abs(got.left[0] - got.right[0]) < 15 and 30 < got.right[1] - got.left[1] < 60
-    read = board.settle(np.stack([board.look(banner(r), got) for r in BANNER for _ in range(4)]))[::4]
+    (got,) = board.places(np.arange(len(BANNER)) * 40.0, [board.seen(banner(r)) for r in BANNER])
+    assert abs(got.left[0] - got.right[0]) < 15 and 30 < got.right[1] - got.left[1] < 60
+    read = board.settle(np.stack([board.look(banner(r), board.sites_of([got])[0]) for r in BANNER for _ in range(4)]))[
+        ::4
+    ]
     right = [(int(a), int(b)) == r[2:] for (a, _, b, _), r in zip(read, BANNER)]
     assert sum(right) >= len(BANNER) - 2
 
 
 def test_without_its_weights_no_board_is_looked_for(monkeypatch, tmp_path):
     monkeypatch.setattr(board, "WEIGHTS", tmp_path / "board.npz")
-    assert board.looks(tmp_path / "no video.mp4") is None  # not even opened
+    assert board.looks(tmp_path / "no video.mp4") == []  # not even opened
 
 
 def test_a_score_goes_up_or_starts_again():
     assert board.follows((3, 2), (4, 2), 10) and board.follows((10, 8), (0, 0), 20)
     assert not board.follows((3, 2), (2, 2), 10) and not board.follows((3, 2), (9, 2), 10)
     assert not board.follows((3, 2), (0, 0), 5)
+
+
+def test_two_numbers_that_all_but_touch_are_told_apart():
+    left, right = zip(*SCORES)
+    times = np.arange(len(SCORES)) * 10.0
+    (got,) = board.places(times, looks_of(site(480, 950, left), site(500, 950, right)))
+    assert got.left[0] == 480 and got.right[0] == 500
+
+
+def test_a_number_misread_now_and_then_does_not_hide_the_board():
+    times = np.arange(len(SCORES)) * 10.0
+    left, right = (np.array(n) for n in zip(*SCORES))
+    left[[2, 7]], right[[4, 10]] = (10, 11), (9, 0)
+    assert board.likeness(times, left, right) >= 5
+    left[[1, 5, 9]], right[[3, 8]] = (8, 0, 1), (7, 9)
+    assert board.likeness(times, left, right) == 0
 
 
 def test_what_is_kept_of_the_looks():
@@ -172,6 +191,31 @@ def test_points_not_filmed_are_counted_from_the_board():
     start, clues, shown = match(WINNERS)
     got = decode([*clues[:4], *clues[8:]], FMT, start, board=[*shown[:4], *shown[8:]])
     assert got.missed == [0, 0, 0, 0, 4, 0, 0, 0] and got.after[-1].points == (7, 5)
+
+
+def test_a_board_that_does_not_go_with_the_rallies_is_left():
+    """Its numbers misread, or those of the match on the next table: the rallies alone do better."""
+    job = analyse.TableTennisSettings(corners=[], end_at_start="A", score_start={"server": "A"})
+    _, clues, shown = match(WINNERS, wrong=(2, 9))
+    assert analyse.scored(clues, job, shown)[0].winners == WINNERS
+    alone = analyse.scored(clues, job, None)[0].winners
+    misread = [Shown({(7 * a + 3) % 21: 1.0}, {(5 * b + 8) % 21: 1.0}) for a, b in zip(range(13), range(13, 0, -1))]
+    next_table = match([0, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1], numbers=[(9, 8)] * 4 + [(10, 8)] * 6 + [(0, 1)] * 3)[2]
+    for other in (misread, next_table):
+        assert decode(clues, FMT, job.start(), board=other).winners != alone
+        assert analyse.scored(clues, job, other)[0].winners == alone
+
+
+def test_of_several_boards_the_one_that_goes_with_the_rallies(monkeypatch):
+    _, clues, shown = match(WINNERS, wrong=(2, 9))
+    _, _, other = match([0, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1], numbers=[(9, 8)] * 4 + [(10, 8)] * 6 + [(0, 1)] * 3)
+    monkeypatch.setattr(analyse, "_clues", lambda *_: (clues, []))
+    monkeypatch.setattr(board, "shown", lambda looks, _spans: looks)
+    job = analyse.TableTennisSettings(corners=[], end_at_start="A", score_start={"server": "A"})
+    got = {"rallies": [], "players": None, "fps": 30.0}
+    assert analyse._board_of([other, shown], got, job) is shown
+    assert analyse._board_of([other, other[:]], got, job) is other  # neither: the likeliest, which build() will leave
+    assert analyse._board_of([], got, job) is None
 
 
 def test_a_whole_video_ends_with_the_match():

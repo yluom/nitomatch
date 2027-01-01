@@ -8,8 +8,9 @@ a board, so a flip board, a lit one or a banner drawn on the video will do. Noth
   side, or one above the other, of the same size, whose numbers change through the video and follow one another as a
   score does (`likeness`), are the board. Shirts, clocks and posters do not do that. A television's banner has a row
   for each player, with the games won before the points: one player's games and points are not a score (`games_won`).
-  When two pairs of places look as good as one another, none is taken;
-- **reading it** (`read`): twice a second, around these two places (the umpire moves the board a little).
+  A club has a board on each table, and a flip board may show four numbers: all the pairs that look like a score are
+  kept, and `analyse.py` takes the one that goes with the rallies;
+- **reading them** (`read`): twice a second, around these places (the umpire moves the board a little).
 
 What is read is a clue, not the truth: a player may hide the board, the umpire turns the page late, turns the wrong one
 and mends it a few points later. `scoring.py` weighs it with all the rest.
@@ -37,8 +38,7 @@ MOST = 20  # the highest number read
 NONE = MOST + 1
 SURE = 0.6  # a reading counts from here
 TALL = (9, 110)  # pixels: the height of a number
-LOOK_S = 8.0  # the board is looked for on a picture every this many seconds...
-PARTS = 4  # ... first on one in this many of them
+LOOK_S = 8.0  # the board is looked for on a picture every this many seconds
 STEP_S = 0.5  # it is read on one every this many
 
 
@@ -149,10 +149,13 @@ def seen(grey: np.ndarray, sure: float = SURE) -> np.ndarray:
 
 # --------------------------------------------------------------- where it is
 AWAY = 1.2  # heights of a number: the board moves less than this
+CLOSE = 0.5  # ... and less than this when its two numbers all but touch, or one would be taken for the other
+APART = 0.85  # ... the least there is between the middles of two numbers: closer, they are the digits of one
 FEWEST = 8  # pictures where both numbers are read, to believe it is a board
-LIKE = 0.8  # share of them that follow one another as a score does
+LIKE = 0.65  # share of them that go as a score does, the others misread
+PASSED = 40  # no more than this many pictures in a row are passed over
 POINT_S = 5.0  # no two points closer than this
-RIVAL = 0.9  # another pair of places that does this much as well: nobody can tell which one is the score
+MOST_BOARDS = 6  # no more pairs of places are read, those that look the most like a score
 
 
 @dataclass
@@ -166,8 +169,8 @@ class Board:
     dark: bool = False  # dark numbers on a light ground
 
 
-def _near(at: np.ndarray, x: float, y: float, tall: float) -> np.ndarray:
-    ok = np.hypot(at[:, 0] - x, at[:, 1] - y) < AWAY * tall
+def _near(at: np.ndarray, x: float, y: float, tall: float, away: float = AWAY) -> np.ndarray:
+    ok = np.hypot(at[:, 0] - x, at[:, 1] - y) < away * tall
     return ok & (at[:, 2] > tall / 1.35) & (at[:, 2] < tall * 1.35)
 
 
@@ -179,15 +182,26 @@ def follows(a: tuple[int, int], b: tuple[int, int], dt: float) -> bool:
 
 
 def likeness(t: np.ndarray, left: np.ndarray, right: np.ndarray) -> float:
-    """How much two numbers go as a score does: 0 when they do not, else the more the longer."""
-    if len(t) < FEWEST:
+    """How much two numbers go as a score does: 0 when they do not, else the more the longer. A number misread now and
+    then, or hidden by a hand, is passed over: what counts is the longest run of pictures that go as a score."""
+    n = len(t)
+    if n < FEWEST or min(len(set(left.tolist())), len(set(right.tolist()))) < 3:
         return 0.0
     pairs = list(zip(left.tolist(), right.tolist()))
-    moves = [(a, b, dt) for a, b, dt in zip(pairs, pairs[1:], np.diff(t)) if a != b]
-    if len(moves) < 5 or min(len(set(left.tolist())), len(set(right.tolist()))) < 3:
+    run, before = np.ones(n, int), np.full(n, -1)
+    for j in range(n):
+        for i in range(max(0, j - PASSED), j):
+            if run[i] >= run[j] and follows(pairs[i], pairs[j], t[j] - t[i]):
+                run[j], before[j] = run[i] + 1, i
+    if run.max() < LIKE * n:
         return 0.0
-    good = sum(follows(*m) for m in moves)
-    return float(good) if good >= LIKE * len(moves) else 0.0
+    k, chain = int(run.argmax()), []
+    while k >= 0:
+        chain.append(pairs[k])
+        k = before[k]
+    moves = sum(a != b for a, b in zip(chain, chain[1:]))
+    few = min(len({c[side] for c in chain}) for side in (0, 1)) < 3
+    return 0.0 if moves < 5 or few else float(moves)
 
 
 def games_won(games: np.ndarray, points: np.ndarray) -> bool:
@@ -199,27 +213,21 @@ def games_won(games: np.ndarray, points: np.ndarray) -> bool:
 def _paired(a: tuple, b: tuple) -> bool:
     """Whether two places may be the two numbers of a board: side by side, or one above the other."""
     tall, right, down = (a[2] + b[2]) / 2, b[0] - a[0], b[1] - a[1]
-    beside = 1.2 * tall < right < 14 * tall and abs(down) < 1.2 * tall
+    beside = APART * tall < right < 14 * tall and abs(down) < 1.2 * tall
     above = 1.2 * tall < down < 4 * tall and abs(right) < 0.8 * tall
     return (beside or above) and a[2] / 1.35 < b[2] < a[2] * 1.35 and a[4] == b[4]
 
 
-def place(times: np.ndarray, looks: list[np.ndarray]) -> Board | None:
-    """The board, from the numbers seen (`seen`) on pictures of the whole video."""
-    rows = [np.c_[np.full(len(q), i), q] for i, q in enumerate(looks) if len(q)]
-    if not rows:
-        return None
-    every = np.concatenate(rows)
+def _sites(every: np.ndarray, away: float) -> list[tuple[float, float, float, dict[int, int], bool]]:
+    """The places where numbers that change are read: x, y, height, the number of each picture, whether dark on light.
+    `every` (n, 7): the picture, then what `seen` gives; what is less than `away` heights apart is one place."""
     left = np.ones(len(every), bool)
     sites = []
     for k in np.argsort(-every[:, 5]):
         if not left[k]:
             continue
-        x, y, tall = every[k, 1:4]
-        mine = _near(every[:, 1:4], x, y, tall)
-        q = every[mine]
-        x, y, tall = np.median(q[:, 1:4], axis=0)
-        mine = _near(every[:, 1:4], x, y, tall)
+        x, y, tall = np.median(every[_near(every[:, 1:4], *every[k, 1:4], away)][:, 1:4], axis=0)
+        mine = _near(every[:, 1:4], x, y, tall, away)
         left[mine] = False
         left[k] = False
         q = every[mine]
@@ -227,25 +235,41 @@ def place(times: np.ndarray, looks: list[np.ndarray]) -> Board | None:
             continue
         said = {int(r[0]): int(r[4]) for r in q[np.argsort(q[:, 5])]}  # the surest of each picture
         sites.append((float(x), float(y), float(tall), said, bool(np.median(q[:, 6]) > 0.5)))
+    return sites
+
+
+def _same(b: Board, o: Board) -> bool:
+    """Whether two boards are one, a little further: both numbers moved, and by as much."""
+    moved = [np.subtract(p, q) / o.tall for p, q in ((b.left, o.left), (b.right, o.right))]
+    return max(np.hypot(*m) for m in moved) < AWAY and float(np.hypot(*(moved[0] - moved[1]))) < CLOSE
+
+
+def places(times: np.ndarray, looks: list[np.ndarray]) -> list[Board]:
+    """What may be the board, the likeliest first, from the numbers seen (`seen`) on pictures of the whole video."""
+    rows = [np.c_[np.full(len(q), i), q] for i, q in enumerate(looks) if len(q)]
+    if not rows:
+        return []
+    every = np.concatenate(rows)
     pairs = []
-    for a in sites:
-        for b in sites:
-            if not _paired(a, b):
-                continue
-            both = sorted(set(a[3]) & set(b[3]))
-            left_n, right_n = np.array([a[3][i] for i in both]), np.array([b[3][i] for i in both])
-            like = likeness(times[both], left_n, right_n)
-            if like > 0 and not games_won(left_n, right_n) and not games_won(right_n, left_n):
-                pairs.append((like, Board(a[:2], b[:2], (a[2] + b[2]) / 2, a[4])))
-    if not pairs:
-        return None
-    pairs.sort(key=lambda p: -p[0])
-    best, found = pairs[0]
-    for like, other in pairs[1:]:
-        away = max(np.hypot(*np.subtract(p, q)) for p, q in ((found.left, other.left), (found.right, other.right)))
-        if like >= RIVAL * best and away > AWAY * found.tall:
-            return None
-    return found
+    for sites in (_sites(every, AWAY), _sites(every, CLOSE)):
+        for a in sites:
+            for b in sites:
+                if not _paired(a, b):
+                    continue
+                both = sorted(set(a[3]) & set(b[3]))
+                left_n, right_n = np.array([a[3][i] for i in both]), np.array([b[3][i] for i in both])
+                like = likeness(times[both], left_n, right_n)
+                if like > 0 and not games_won(left_n, right_n) and not games_won(right_n, left_n):
+                    pairs.append((like, Board(a[:2], b[:2], (a[2] + b[2]) / 2, a[4])))
+    out: list[Board] = []
+    for _, b in sorted(pairs, key=lambda p: -p[0]):
+        if not any(_same(b, o) for o in out):
+            out.append(b)
+    return out[:MOST_BOARDS]
+
+
+def _away(p: tuple[float, float], q: tuple[float, float]) -> float:
+    return float(np.hypot(p[0] - q[0], p[1] - q[1]))
 
 
 # the board moves as one: both numbers are looked for at the same shifts, in heights of a number
@@ -254,18 +278,36 @@ SIZES = (0.92, 1.1)
 STILL_S = 15.0  # it stays in its place about this long
 
 
-def look(grey: np.ndarray, board: Board) -> np.ndarray:
-    """What is read at each shift: (2 sides, shifts, NONE + 1) probabilities, the best of the sizes tried."""
+def look(grey: np.ndarray, sites: list[tuple[float, float, float, bool]]) -> np.ndarray:
+    """What is read at each place (x, y, height, dark on light) and shift: (places, shifts, NONE + 1) probabilities,
+    the best of the sizes tried."""
     boxes = []
-    for x, y in (board.left, board.right):
+    for x, y, tall, _ in sites:
         for size in SIZES:
-            h = board.tall * size
-            m = np.array([x, y]) + SHIFTS * board.tall
+            h = tall * size
+            m = np.array([x, y]) + SHIFTS * tall
             boxes.append(np.c_[m - (0.3 * h, h / 2), m + (0.3 * h, h / 2)])
     at = np.concatenate(boxes)
-    p = numbers(cut(grey, at, np.full(len(at), board.dark))).reshape(2, len(SIZES), len(SHIFTS), NONE + 1)
+    dark = np.repeat([s[3] for s in sites], len(at) // len(sites))
+    p = numbers(cut(grey, at, dark)).reshape(len(sites), len(SIZES), len(SHIFTS), NONE + 1)
     best = p[..., :NONE].max(axis=-1).argmax(axis=1)
     return np.take_along_axis(p, best[:, None, :, None], axis=1)[:, 0]
+
+
+def sites_of(boards: list[Board]) -> tuple[list[tuple[float, float, float, bool]], list[tuple[int, int]]]:
+    """The places to read, each once though two boards may share it, and the two of each board."""
+    sites: list[tuple[float, float, float, bool]] = []
+    which = []
+    for b in boards:
+        two = []
+        for at in (b.left, b.right):
+            same = [k for k, s in enumerate(sites)
+                    if _away(at, s[:2]) < 1 and abs(b.tall - s[2]) < 0.1 * b.tall and b.dark == s[3]]  # fmt: skip
+            if not same:
+                sites.append((*at, b.tall, b.dark))
+            two.append(same[0] if same else len(sites) - 1)
+        which.append((two[0], two[1]))
+    return sites, which
 
 
 def settle(p: np.ndarray, step_s: float = STEP_S) -> np.ndarray:
@@ -287,33 +329,28 @@ def settle(p: np.ndarray, step_s: float = STEP_S) -> np.ndarray:
     return out
 
 
-def find(video: Path) -> Board | None:
-    """The board of a video, None when there is none. Looked for all through it, more and more closely."""
+def find(video: Path) -> list[Board]:
+    """What may be the board of a video. Looked for all through it: one found early may be the next table's."""
     cap = Capture(video)
     fps, n = cap.get(cv2.CAP_PROP_FPS) or 30.0, int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     step = max(LOOK_S, n / fps / 240)  # a long video is looked at no more than a short one
-    frames = np.arange(0.5 * step * fps, n, step * fps).astype(int)
     times, got = [], []
     try:
-        for part in range(PARTS):
-            for f in frames[part::PARTS]:
-                checkpoint()
-                cap.set(cv2.CAP_PROP_POS_FRAMES, int(f))
-                ok, im = cap.read()
-                if ok and im is not None:
-                    times.append(f / fps)
-                    got.append(seen(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)))
-            order = np.argsort(times)
-            board = place(np.array(times)[order], [got[i] for i in order])
-            if board:
-                return board
+        for f in np.arange(0.5 * step * fps, n, step * fps).astype(int):
+            checkpoint()
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(f))
+            ok, im = cap.read()
+            if ok and im is not None:
+                times.append(f / fps)
+                got.append(seen(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)))
     finally:
         cap.release()
-    return None
+    return places(np.array(times), got)
 
 
-def read(video: Path, board: Board) -> np.ndarray:
-    """(n, 5): the seconds, then the left number, how sure, the right number, how sure."""
+def read(video: Path, boards: list[Board]) -> list[np.ndarray]:
+    """For each board (n, 5): the seconds, then the left number, how sure, the right number, how sure."""
+    sites, which = sites_of(boards)
     cap = Capture(video)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     step, f, times, out = max(1, round(STEP_S * fps)), 0, [], []
@@ -324,19 +361,20 @@ def read(video: Path, board: Board) -> np.ndarray:
                 ok, im = cap.retrieve()
                 if ok and im is not None:
                     times.append(f / fps)
-                    out.append(look(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), board).astype(np.float16))
+                    out.append(look(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), sites).astype(np.float16))
             f += 1
     finally:
         cap.release()
     if not out:
-        return np.zeros((0, 5), np.float32)
-    return np.c_[times, settle(np.stack(out).astype(np.float32), step / fps)].astype(np.float32)
+        return []
+    p = np.stack(out)
+    return [np.c_[times, settle(p[:, two].astype(np.float32), step / fps)].astype(np.float32) for two in which]
 
 
-def looks(video: Path) -> np.ndarray | None:
-    """What the board of this video says all along it (`read`), None when none is found."""
-    board = find(video) if WEIGHTS.exists() else None
-    return read(video, board) if board else None
+def looks(video: Path) -> list[np.ndarray]:
+    """What each thing that may be the board of this video says all along it (`read`)."""
+    boards = find(video) if WEIGHTS.exists() else []
+    return read(video, boards) if boards else []
 
 
 # --------------------------------------------------------------- what it says

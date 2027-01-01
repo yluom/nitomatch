@@ -21,7 +21,7 @@ def board(monkeypatch, tmp_path):
         try:
             while not free.wait(0.01):
                 checkpoint()
-            return "read"
+            return ["read"]
         except Cancelled:
             ended.append("cancelled")
             raise

@@ -33,13 +33,15 @@ from .camera import Camera, orient
 from .detect import detect_video, took, work_scale
 from .players import follow
 from .reading import BOUNCE, HIT, SERVE, SERVED, Eye
-from .scoring import Clue, Format, Score, decode, started
+from .scoring import Clue, Decoded, Format, Score, Shown, decode, started
 from .table import BALL_R, LENGTH, NET_H, NET_Y, WIDTH, Table, zone
 from .whereabouts import whereabouts
 
 Progress = Callable[[str, float], None]
-VERSION = 6  # of the events cache
+VERSION = 7  # of the events cache
 BOARD_SURE = 0.95  # of who won a point, when the umpire's board says so too
+BOARD_TOLD = 0.4  # a board is believed when it shows the score found after this share of the rallies...
+BOARD_KEPT = 0.9  # ... and leaves this share of the points in
 FORMAT_VERSION = "1.0"  # of match.json: a minor change only adds fields
 SIDES = ("A", "B")
 STEP_NAMES = {SERVE: "serve", SERVED: "bounce", BOUNCE: "bounce", HIT: "hit"}
@@ -160,7 +162,7 @@ def read_video(video: Path, out_dir: Path, job: TableTennisSettings, progress: P
     if got is not None and _placed(out_dir):
         progress("detect", 1.0)
         if "board" not in got and board.WEIGHTS.exists():  # not looked for the first time
-            got["board"] = board.looks(video)
+            got["board"] = _board_of(board.looks(video), got, job)
             cache.save(out_dir, got)
         return got
     # the umpire's board is read meanwhile: it asks nothing of the graphics card, which the detection waits for
@@ -168,7 +170,7 @@ def read_video(video: Path, out_dir: Path, job: TableTennisSettings, progress: P
     try:
         got = _rallies(video, out_dir, job, progress, source)
         if reads:
-            got["board"] = reads.result()
+            got["board"] = _board_of(reads.result(), got, job)
     finally:
         if reads:
             reads.stop()
@@ -393,14 +395,22 @@ def _path(r: events.Rally, fps: float) -> list[dict]:
     ]
 
 
-def build(got: dict, job: TableTennisSettings) -> dict:
-    """match.json from the rallies read: the owner's corrections, the score, the sides of every stroke, the
-    statistics and the advice."""
-    pl, fps, meta, table, size = got["players"], got["fps"], got["meta"], got["table"], got["size"]
-    fmt, eye = job.fmt(), Eye(got["cam"])
+def scored(clues: list[Clue], job: TableTennisSettings, shown: list[Shown] | None) -> tuple[Decoded, int]:
+    """The score, with the umpire's board when it goes with the rallies, and how many rallies that board shows the
+    score after. That of the next table, or numbers misread, would have whole stretches of rallies left out: the
+    rallies alone are followed then."""
+    alone = decode(clues, job.fmt(), job.start(), known=job.known())
+    if not shown:
+        return alone, 0
+    dec = decode(clues, job.fmt(), job.start(), known=job.known(), board=shown)
+    return (dec, sum(dec.told)) if _goes_with(dec, alone, shown) else (alone, 0)
+
+
+def _clues(rallies: list[events.Rally], job: TableTennisSettings, pl, fps: float) -> tuple[list[Clue], list]:
+    """What each rally says to the score, and the rallies with the owner's word on them, without those ignored."""
     clues, kept = [], []
     before = None
-    for r in got["rallies"]:
+    for r in rallies:
         ov = _override(job.point_overrides, r.f0 / fps)
         if ov.get("ignore"):
             continue
@@ -413,8 +423,37 @@ def build(got: dict, job: TableTennisSettings) -> dict:
     for c, s in zip(clues, who.swapped(pl, [(int(r.f0), int(r.f1)) for r, _ in kept])):
         if s is not None:
             c.swapped, c.swapped_sure = s
-    shown = board.shown(got.get("board"), [c.span for c in clues if c.span])
-    dec = decode(clues, fmt, job.start(), known=job.known(), board=shown)
+    return clues, kept
+
+
+def _board_of(looks: list[np.ndarray], got: dict, job: TableTennisSettings) -> np.ndarray | None:
+    """Of the boards read (one on each table, the games beside the points), the one that goes best with the rallies.
+    The likeliest when none does: a correction may yet bring them together."""
+    if len(looks) < 2:
+        return looks[0] if looks else None
+    clues, _ = _clues(got["rallies"], job, got["players"], got["fps"])
+    spans = [c.span for c in clues if c.span]
+    return max(looks, key=lambda one: scored(clues, job, board.shown(one, spans))[1])
+
+
+def _goes_with(dec: Decoded, alone: Decoded, shown: list[Shown]) -> bool:
+    """Whether the board shows the score found with it after enough of the rallies, and leaves few of them out between
+    its first and its last point (before and after, it is right to: the warm-up, the next match)."""
+    read = [told for told, s in zip(dec.told, shown[1:]) if s.left and s.right]
+    kept = [i for i, w in enumerate(dec.winners) if w >= 0]
+    if not read or not kept:
+        return False
+    there = sum(w >= 0 for w in alone.winners[kept[0] : kept[-1] + 1])
+    return sum(read) >= BOARD_TOLD * len(read) and len(kept) >= BOARD_KEPT * there
+
+
+def build(got: dict, job: TableTennisSettings) -> dict:
+    """match.json from the rallies read: the owner's corrections, the score, the sides of every stroke, the
+    statistics and the advice."""
+    pl, fps, meta, table, size = got["players"], got["fps"], got["meta"], got["table"], got["size"]
+    fmt, eye = job.fmt(), Eye(got["cam"])
+    clues, kept = _clues(got["rallies"], job, pl, fps)
+    dec, _ = scored(clues, job, board.shown(got.get("board"), [c.span for c in clues if c.span]))
     hands = _hands(kept, dec, pl, job)
     points = []
     pending = 0
