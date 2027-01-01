@@ -1,4 +1,4 @@
-"""The ball's network in half precision on a Mac: the same ball, or full precision again."""
+"""What the ball's network is given, and its half precision on a Mac: the same ball, or full precision again."""
 
 from types import SimpleNamespace
 
@@ -55,3 +55,15 @@ def test_a_mac_that_gets_it_wrong_goes_back_to_full_precision(detector, monkeypa
 def test_other_cards_are_left_as_they_were(detector):
     assert detector("cuda", half=True).half and detector("cuda", half=True).full is None
     assert not detector("xpu").half and not detector("cpu").half
+
+
+def test_the_network_is_given_the_colours_it_learnt_from(detector):
+    """The pictures come in BGR, as OpenCV reads them; the network learnt in RGB."""
+    det, given = detector("cpu"), []
+    net = det.net
+    det.net = lambda x: given.append(x) or net(x)
+    blue = np.zeros((64, 64, 3), np.uint8)
+    blue[..., 0] = 255
+    det.find([blue] * 3, [(0, 1, 2)], [(0, 0)])
+    seen = given[0][0, :3] * det.std[0] + det.mean[0]
+    assert seen[:, 0, 0].tolist() == pytest.approx([0, 0, 255], abs=0.01)

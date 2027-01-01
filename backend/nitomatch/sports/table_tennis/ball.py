@@ -107,7 +107,7 @@ class BallDetector:
         candidates in its middle picture: (k, 3) x, y (reference pixels), peak; best first."""
         torch = self.torch
         with torch.inference_mode():
-            x = torch.from_numpy(np.stack(crops)).to(self.device).permute(0, 3, 1, 2)
+            x = torch.from_numpy(np.stack(crops)).to(self.device).permute(0, 3, 1, 2).flip(1)  # it learnt in RGB
             x = ((x.half() if self.half else x.float()) - self.mean) / self.std
             idx = torch.tensor(triples, device=self.device)
             x = torch.cat([x[idx[:, k]] for k in range(3)], 1).to(memory_format=torch.channels_last)
