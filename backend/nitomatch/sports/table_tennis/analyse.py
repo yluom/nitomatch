@@ -28,12 +28,13 @@ from nitobad.cancel import Background, checkpoint
 from nitobad.outputs import whole
 from nitobad.video import drop_cuts, probe, read_frame
 
-from . import advice, board, cache, events, shots, stats, who
+from . import advice, board, cache, events, gestures, shots, stats, who
 from .camera import Camera, orient
 from .detect import detect_video, took, work_scale
 from .players import follow
 from .reading import BOUNCE, HIT, SERVE, SERVED, Eye
 from .scoring import Clue, Format, Score, decode, started
+from .steady import Shake
 from .table import BALL_R, LENGTH, NET_H, NET_Y, WIDTH, Table, zone
 from .whereabouts import whereabouts
 
@@ -162,6 +163,9 @@ def read_video(video: Path, out_dir: Path, job: TableTennisSettings, progress: P
         if "board" not in got and board.WEIGHTS.exists():  # not looked for the first time
             got["board"] = board.looks(video)
             cache.save(out_dir, got)
+        if "gestures" not in got:  # read before the strokes were looked at closely
+            got["gestures"] = _gestures(video, out_dir, got)
+            cache.save(out_dir, got)
         return got
     # the umpire's board is read meanwhile: it asks nothing of the graphics card, which the detection waits for
     reads = Background(board.looks, video) if board.WEIGHTS.exists() else None
@@ -174,6 +178,13 @@ def read_video(video: Path, out_dir: Path, job: TableTennisSettings, progress: P
             reads.stop()
     cache.save(out_dir, got)
     return got
+
+
+def _gestures(video: Path, out_dir: Path, got: dict) -> gestures.Gestures:
+    """The poses around the strokes of a match whose rallies are known already."""
+    with np.load(out_dir / "tracks.npz") as z:
+        shake = Shake(z["to_cur"] if len(z["to_cur"]) else None)
+    return gestures.read(video, got["rallies"], got["players"], got["fps"], got["size"], shake)
 
 
 def _rallies(video: Path, out_dir: Path, job: TableTennisSettings, progress: Progress, source) -> dict:
@@ -203,10 +214,14 @@ def _rallies(video: Path, out_dir: Path, job: TableTennisSettings, progress: Pro
             fps=seen.fps,
             size=np.array([seen.width, seen.height]),
         )
+    progress("track", 0.4)
+    checkpoint()
+    size = [seen.width, seen.height]
+    close = gestures.read(video, got_rallies, pl, seen.fps, size, seen.shake)
     progress("track", 0.8)
     checkpoint()
     return {"key": _events_key(job), "meta": meta, "table": table, "cam": cam, "players": pl, "fps": seen.fps,
-           "size": [seen.width, seen.height], "rallies": got_rallies}  # fmt: skip
+           "size": size, "rallies": got_rallies, "gestures": close}  # fmt: skip
 
 
 def analyse(video: Path, out_dir: Path, job: TableTennisSettings, progress: Progress = _noop, source=None, got=None):
@@ -326,8 +341,11 @@ def _r(v, digits: int = 2):
     return None if v is None or not np.isfinite(v) else round(float(v), digits)
 
 
-def _hits(r: events.Rally, bef: Score, pl, hands: dict, eye: Eye, table: Table, size, fps: float) -> list[dict]:
-    """The strokes of a rally, as match.json gives them."""
+def _hits(
+    r: events.Rally, bef: Score, pl, hands: dict, eye: Eye, table: Table, size, fps: float, close, fine
+) -> list[dict]:
+    """The strokes of a rally, as match.json gives them. `close`: the poses read on every picture around the strokes
+    (gestures.py) or None, `fine`: all the poses, those included."""
     w, h = size
     out: list[dict] = []
     first = next((e for e in r.events if e.kind in (SERVE, HIT)), None)
@@ -352,11 +370,13 @@ def _hits(r: events.Rally, bef: Score, pl, hands: dict, eye: Eye, table: Table, 
         net = leaves.net_z if leaves.fit >= shots.SEEN else None
         slot = pl.slots(e.end)[0]
         pos = pl.near(slot, int(round(e.f)))
-        stroke = climbed = None
+        stroke = swung = near = None
         if e.kind == HIT and not e.hidden and pos is not None:
             hand = hands[SIDES[side]]["hand"]
             stroke = shots.side_of(e, pl.kpts[slot], pos, hand, eye, fps)
-            climbed = shots.climb(e, pl.kpts[slot], pos, hand, eye, fps)
+            swung = shots.swing(e, pl.kpts[slot], pos, hand, eye, fps)
+            if close is not None and close.seen(slot, int(round(e.f)), fps):
+                near = shots.swing(e, fine[slot], pos, hand, eye, fps, close=True)
         n = len(out) + 1 + shift
         out.append(
             {
@@ -364,7 +384,7 @@ def _hits(r: events.Rally, bef: Score, pl, hands: dict, eye: Eye, table: Table, 
                 "t": _r(e.f / fps),
                 "side": side,
                 "end": e.end,
-                "kind": "serve" if n == 1 else shots.kind(r.events, i, fps, climbed),
+                "kind": "serve" if n == 1 else shots.kind(r.events, i, fps, swung, near),
                 "stroke": stroke,
                 "spin": None if n == 1 else shots.spin(r.events, i),
                 "speed_kmh": shots.speed_kmh(e, serve=n == 1),
@@ -416,6 +436,8 @@ def build(got: dict, job: TableTennisSettings) -> dict:
     shown = board.shown(got.get("board"), [c.span for c in clues if c.span])
     dec = decode(clues, fmt, job.start(), known=job.known(), board=shown)
     hands = _hands(kept, dec, pl, job)
+    close = got.get("gestures")
+    fine = close.over(pl.kpts) if close else pl.kpts
     points = []
     pending = 0
     for (r, ov), c, w, miss, bef, aft, told in zip(
@@ -426,7 +448,7 @@ def build(got: dict, job: TableTennisSettings) -> dict:
             continue
         end = bef.end_of(w)
         agrees = r.winner is None or r.winner == end
-        hits = _hits(r, bef, pl, hands, eye, table, size, fps)
+        hits = _hits(r, bef, pl, hands, eye, table, size, fps, close, fine)
         if not hits:
             continue
         points.append(

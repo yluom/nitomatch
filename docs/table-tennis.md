@@ -63,7 +63,8 @@ In the app, under **Table tennis** (`/table-tennis`):
 | The umpire's board | `board.py` | When it is in the picture (a flip board, a lit one, a banner), it is found without a click: two numbers side by side, or one above the other, that go up as a score does. On a television's banner, a player's games and points are told apart from the score. When two places look as good as one another, none is read. They are read twice a second by a small network taught only on numbers drawn in the kind of fonts boards use, heavy and narrow, or in seven segments (`board_train.py`; without its weights no board is looked for). It is a clue, not the truth: a player hides it, the umpire is late, or gives a point to the wrong player and mends it later. |
 | Where the ball is shown | `whereabouts.py` | The track the reading starts from is a draft: it may go from our ball to another one within reach of a smash. Once the flights are read, the ball is what was seen beside them. Where nothing was, it was hidden: its place comes from the flight, and `tracks.npz` marks it `ball_guessed`, never `ball_seen`. Away from a well read flight nothing is made up: a move no ball can make, slow before and slow after, cuts the draft, and of two pieces that cannot be one ball the better one is kept, unless the other one falls as a ball in the air does (a serve's toss, say). Before a serve, the end of the toss is often hidden by the server: the fall seen is prolonged up to the stroke, and marked `ball_guessed` too. |
 | Score | `scoring.py`, `who.py` | The rules, and a search of the most likely sequence of winners from what each rally says: who won it, which end served, which outfit stands at which end. A point the video does not show can be put back where the pause was long enough for it, a let or a rally of the warm-up left out; the owner's corrections are kept. |
-| Strokes | `shots.py` | The side, from the body rather than from the ball, which is seen beside a player when it is in front of them: a forehand is prepared with the racket's shoulder drawn back and swung with the forearm pointing outwards, a backhand with that shoulder ahead and the forearm across the body. They are looked at during the quarter of a second before the contact: at the contact itself a fast forehand has already crossed the body. The racket hand is read from all the strokes. Then the kind, from the hand and the flight: the hand climbs through a topspin or a flick and stays level in a push or a block; the speed, how hard the ball dives, where and how soon after its bounce it was hit tell the rest. A stroke of which neither was seen well stays a "stroke". |
+| Hitter, closely | `gestures.py` | Poses are read ten times a second, and an attack lasts a tenth of a second. Once the rallies are known, the pictures around each stroke, thirty a second for 0.28 s, are read again, zoomed on the one who hits. This takes about a fifth more time on the Macs and the card it was tried on. |
+| Strokes | `shots.py` | The side, from the body rather than from the ball, which is seen beside a player when it is in front of them: a forehand is prepared with the racket's shoulder drawn back and swung with the forearm pointing outwards, a backhand with that shoulder ahead and the forearm across the body. They are looked at during the quarter of a second before the contact: at the contact itself a fast forehand has already crossed the body. The racket hand is read from all the strokes. Then the kind, from the hand and the flight: the hand climbs through a topspin or a flick, stays level in a push or a block, and goes faster than 2 m/s in an attack, whose ball neither goes slowly nor floats; the speed of the ball, how hard the ball dives, where and how soon after its bounce it was hit tell the rest. An attack is then named from the pictures read closely: a topspin climbs by 25 cm at 2.9 m/s, a block climbs less and never goes faster than 3.5 m/s from a picture to the next, and the rest is a drive. A stroke of which neither was seen well stays a "stroke". |
 | Statistics, advice | `stats.py`, `advice.py` | Below. |
 | Video | `hud.py`, `condensed.py` | Below. |
 
@@ -290,11 +291,23 @@ do better or worse. What to expect:
 - **the kind is right more than four times in five**, serves left out: 86 of 102, and 30 of 35 on the match kept aside
   (52 and 21 before). A stroke counts as right when the kind is one of those a person watching it would accept. A flick
   is mostly called a topspin or a push, and drives and blocks are often mixed up;
+- **seven names in ten are exactly right** on harder strokes: 78 of 113, from six matches, named by a club player
+  without the app's answer, one name each (65 before). Of the 70 drawn at random, 57 (52 before). The gain is not the
+  same everywhere: 38 of 47 instead of 30 on the three matches that settled what tells the attacks apart, 40 of 66
+  instead of 35 on the others, where two matches of three gain nothing;
+- **a push is told from an attack** nine times in ten, 103 of the same 113 (90 before), by the speed of the hand;
+- **on strokes never named before**, the 35 that the close reading renames in three of these matches: 12 right instead of
+  5. Most of its blocks were drives, so a hand that climbs is no longer said to block: 18 right, on the same strokes, still
+  to be checked on others. Most of the rest are pushes taken for attacks;
+- **blocks are the weak point**: 8 of the 17 above are found, and 8 of the 16 strokes called so are others. On the backhand
+  a block and a drive are hard to tell apart by eye too;
+- **all these strokes were played by club amateurs**: nothing is known of the names at a higher level;
 - speeds have no truth to be compared with yet: they are estimates.
 
-These come from 204 strokes of 40 whole rallies, labelled by eye by one person on five videos, four at 30 frames a
-second and one at 60. The rallies were drawn among those the app finds, so a rally missed whole does not show here. Of
-31 strokes, mostly short balls reached for over the table, the side could not be told, and they are left out.
+The found strokes, the sides and the accepted kinds come from 204 strokes of 40 whole rallies, labelled by eye by one
+person on five videos, four at 30 frames a second and one at 60. The rallies were drawn among those the app finds, so a
+rally missed whole does not show here. Of 31 strokes, mostly short balls reached for over the table, the side could not
+be told, and they are left out.
 
 ## Measuring a change
 

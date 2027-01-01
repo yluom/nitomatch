@@ -96,13 +96,40 @@ def test_the_hand_climbs_through_a_topspin_and_stays_level_in_a_push(cam):
             body = np.zeros((17, 3)) + [*pos, 0.15]
             body[10] += [0.1, 0.3, rise * np.clip((f - 18) / 14, 0, 1)]
             poses[f] = np.c_[cam.project(body), np.ones(17)]
-        seen.append(shots.climb(e, poses, pos, "right", Eye(cam), FPS))
-        assert seen[-1] == pytest.approx(rise, abs=0.08)
-    assert shots.climb(e, np.full((50, 17, 3), np.nan), pos, "right", Eye(cam), FPS) is None
+        seen.append(shots.swing(e, poses, pos, "right", Eye(cam), FPS))
+        assert seen[-1].climb == pytest.approx(rise, abs=0.08)
+    assert shots.swing(e, np.full((50, 17, 3), np.nan), pos, "right", Eye(cam), FPS) is None
     # the last stroke of a rally has no flight after it: the hand alone names it
     came = Event(8, HIT, 1, np.array([0.7, 2.9, 0.2]), np.zeros(2), fit=0.9, speed=6.0, fall=-8.0)
     rally = [came, Event(20, BOUNCE, 0, np.array([0.7, 0.4, 0.02]), np.zeros(2)), e]
     assert [shots.kind(rally, 2, FPS, c) for c in (*seen, None)] == ["push", "topspin", "stroke"]
+
+
+def test_a_fast_hand_attacks_even_when_it_stays_level(cam):
+    """The hand goes forward by the same way, slowly in a push and fast in an attack."""
+    pos = np.array([0.7, -0.6])
+
+    def swing(seconds):
+        poses = np.zeros((50, 17, 3))
+        for f in range(50):
+            body = np.zeros((17, 3)) + [*pos, 0.15]
+            body[10] += [0.45 * np.clip((f - 22) / (seconds * FPS), 0, 1), 0.3, 0.05]
+            poses[f] = np.c_[cam.project(body), np.ones(17)]
+        return shots.swing(Event(25, HIT, 0, np.r_[pos, 0.2], np.zeros(2)), poses, pos, "right", Eye(cam), FPS)
+
+    slow, fast = swing(0.4), swing(0.1)
+    assert slow.speed < shots.QUICK < fast.speed and max(slow.climb, fast.climb) < shots.LIFTED
+
+    def named(hand, kmh, fall):
+        came = Event(8, HIT, 1, np.array([0.7, 2.9, 0.2]), np.zeros(2), fit=0.9, speed=6.0, fall=-8.0)
+        e = Event(28, HIT, 0, np.r_[pos, 0.2], np.zeros(2), fit=0.9, speed=kmh / 3.6, fall=fall)
+        ends = [Event(f, BOUNCE, k, np.array([0.7, y, 0.02]), np.zeros(2)) for f, k, y in ((20, 0, 0.4), (40, 1, 2.2))]
+        return shots.kind([came, ends[0], e, ends[1]], 2, FPS, hand)
+
+    assert [named(hand, 34, -12.0) for hand in (slow, fast)] == ["push", "topspin"]
+    assert [named(hand, 40, -10.0) for hand in (slow, fast)] == ["push", "drive"]
+    # a push may be quick as well: its ball goes slowly, and floats
+    assert named(fast, 22, -7.0) == "push"
 
 
 def test_a_ball_given_back_after_the_point_is_no_stroke():
