@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from . import footwork
+from . import footwork, shots
 from .table import DEPTHS, LANES, LENGTH
 
 PHASES = ("serve_attack", "receive_attack", "rally")
@@ -111,6 +111,7 @@ def _side(played: list[dict], side: int, players, fps: float) -> dict:
 
     ends = {name: 0 for name in ("winners", *ERRORS)}
     strokes = {name: {"n": 0, "errors": 0, "winners": 0} for name in STROKES}
+    openings = {name: {"n": 0, "won": 0} for name in STROKES}
     kinds: dict[str, int] = {}
     spins = {"topspin": 0, "backspin": 0}
     speeds: dict[str, list[float]] = {}
@@ -164,6 +165,9 @@ def _side(played: list[dict], side: int, players, fps: float) -> dict:
             s = strokes.get(h.get("stroke") or "")
             if s is not None:
                 s["n"] += 1
+                if shots.opens(hits, i):
+                    openings[h["stroke"]]["n"] += 1
+                    openings[h["stroke"]]["won"] += int(p["winner"] == side)
                 if h is last:
                     s["errors"] += int(p["winner"] != side and how in ("net", "out"))
                     s["winners"] += int(p["winner"] == side and how == "winner")
@@ -205,6 +209,7 @@ def _side(played: list[dict], side: int, players, fps: float) -> dict:
         "ends": ends,
         "errors": sum(ends[e] for e in ("net", "out", "serve_fault")),
         "strokes": {k: {**v, "error_rate": ratio(v["errors"], v["n"])} for k, v in strokes.items()},
+        "openings": {k: ratio(v["won"], v["n"]) for k, v in openings.items()},
         "kinds": kinds,
         "spins": spins,
         "speed": {k: {**_mean(v, 1), "max": round(max(v), 1)} for k, v in speeds.items()},

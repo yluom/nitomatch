@@ -80,6 +80,8 @@ A point is read the way coaches read it, by the number of its last stroke (1 is 
 - **placement**: the half of the table in nine zones, short, half-long (whose second bounce would fall near the end
   line) and long, by left, middle and right of the player who receives. For each zone, how many balls and the share of
   points won. "The same serve" is the share of the serves that fall in the zone used most: a serve that can be guessed;
+- **openings**: the topspins on a cut ball, forehand and backhand, and the share of their points won. The stroke before
+  tells: a push or a chop cuts the ball. Topspins on a serve are left out, as its spin is not read;
 - **height over the net**, **distance from the table**, **metres run per point**;
 - **start, middle and end of the games**, and the points played from 9-9 or when a game can end.
 
@@ -302,6 +304,10 @@ do better or worse. What to expect:
 - **blocks are the weak point**: 8 of the 17 above are found, and 8 of the 16 strokes called so are others. On the backhand
   a block and a drive are hard to tell apart by eye too;
 - **all these strokes were played by club amateurs**: nothing is known of the names at a higher level;
+- **a topspin said to open does answer a cut ball** 22 times out of 24, looked at on the video without the app's answer,
+  among 26 drawn from three matches (2 could not be told). Openings are missed when the topspin gets another name: of
+  the 11 labelled that were clear, 9 are counted in most readings. A match holds 2 to 16 per player and side: too few for
+  the share of points won to say much on its own;
 - speeds have no truth to be compared with yet: they are estimates.
 
 The found strokes, the sides and the accepted kinds come from 204 strokes of 40 whole rallies, labelled by eye by one

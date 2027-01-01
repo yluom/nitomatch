@@ -354,6 +354,9 @@ export default {
       missed: 'Balls missed',
       serve_fault: 'Service faults',
     },
+    openings: 'Openings: topspins on a cut ball',
+    openingsHelp:
+      'The share of points won when the player opens, that is plays a topspin just after a push or a chop. Topspins on a serve are left out: the spin of a serve is not read.',
     shots: 'The strokes',
     shot: 'Stroke',
     spin: { topspin: 'Balls with topspin', backspin: 'Balls with backspin' },
