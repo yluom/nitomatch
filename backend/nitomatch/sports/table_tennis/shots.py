@@ -34,10 +34,21 @@ CLIMB_S = 0.3  # looked at this long before and after the contact
 SPEED_S, QUICK = 0.1, 2.0  # seconds, metres a second
 HARD_KMH = 25.0  # slower, even a ball that dives was not attacked
 LIFTED = 0.32
+# What an attack is called once the pose was read on every picture around the contact (gestures.py): a topspin climbs,
+# fast; a block is held, a drive goes through the ball. Settled on 47 strokes of three matches named by a player, then
+# checked on 66 of three others: 40 named right instead of 34
+RISES, FAST, HELD = 0.25, 2.9, 3.5  # metres; metres a second over a tenth of a second, then from a picture to the next
+ATTACKS = ("flick", "topspin", "drive", "block", "smash")
+HALF_S, RATE = 0.14, 30.0  # the pictures read: this long before and after the contact, so many a second
 FAST_IN_KMH, SOON_S = 38.0, 0.16  # a block meets a fast ball, just after its bounce
 FLAT_KMH = 37.0  # a level stroke this fast is no push
 SHORT_M = 0.8  # a ball that bounces this far from the end line is short: lifted over the table, it is flicked
 SHOULDERS, ELBOWS, WRISTS, HIPS = (5, 6), (7, 8), (9, 10), (11, 12)
+
+
+def pace(fps: float) -> int:
+    """Frames from one picture read around a contact to the next."""
+    return max(1, int(round(fps / RATE)))
 
 
 def speed_kmh(e: Event, serve: bool = False) -> float | None:
@@ -77,11 +88,15 @@ class Swing:
 
     climb: float  # how far it goes up, in metres
     speed: float | None = None  # the fastest it goes, in metres a second
+    peak: float | None = None  # the same from one picture to the next, None when they were not all read
 
 
-def swing(e: Event, poses: np.ndarray, pos: np.ndarray, hand: str, eye, fps: float) -> Swing | None:
+def swing(
+    e: Event, poses: np.ndarray, pos: np.ndarray, hand: str, eye, fps: float, close: bool = False
+) -> Swing | None:
     """The hand's way around the contact, None when it was not seen. `poses` (n, 17, 3): the player's joints on every
-    frame of the video, `pos`: where they stand on the floor, `eye`: reading.Eye."""
+    frame of the video, `pos`: where they stand on the floor, `eye`: reading.Eye, `close`: whether the poses around
+    the contact were read on every picture (gestures.py) and not guessed between two."""
     at = np.array([pos[0], pos[1], 0.3])
     metre = (eye.project(at + [0, 0, 0.2]) - eye.project(at)) / 0.2
     size = float(metre @ metre)
@@ -97,16 +112,32 @@ def swing(e: Event, poses: np.ndarray, pos: np.ndarray, hand: str, eye, fps: flo
     before, after = up[: f - a + 1], up[f - a :]
     if not np.isfinite(before).any() or not np.isfinite(after).any():
         return None
-    step = max(1, int(round(SPEED_S * fps)))
     seen_as = ((eye.project(at + 0.2 * np.eye(3)) - eye.project(at)) / 0.2).T  # pixels per metre each way in space
     # the shortest way in space that shows as it does: what goes to or from the camera is not seen
-    gone = np.linalg.norm((way[step:] - way[:-step]) @ np.linalg.pinv(seen_as).T, axis=1) / (step / fps)
-    speed = float(np.nanmax(gone)) if np.isfinite(gone).any() else None
-    return Swing(float(np.nanmax(after) - np.nanmin(before)), speed)
+    there = way @ np.linalg.pinv(seen_as).T
+
+    def fastest(path: np.ndarray, step: int) -> float | None:
+        gone = np.linalg.norm(path[step:] - path[:-step], axis=1) / (step / fps)
+        return float(np.nanmax(gone)) if np.isfinite(gone).any() else None
+
+    k = int(round(HALF_S * fps))
+    peak = fastest(there[max(0, f - a - k) : f - a + k + 1], pace(fps)) if close else None
+    return Swing(float(np.nanmax(after) - np.nanmin(before)), fastest(there, max(1, int(round(SPEED_S * fps)))), peak)
 
 
-def kind(events: list[Event], i: int, fps: float, hand: Swing | None = None) -> str:
-    """The kind of the stroke `events[i]`. `hand`: what the racket's hand did (`swing`), None when it was not seen."""
+def kind(events: list[Event], i: int, fps: float, hand: Swing | None = None, close: Swing | None = None) -> str:
+    """The kind of the stroke `events[i]`. `hand`: what the racket's hand did (`swing`), None when it was not seen;
+    `close`: the same from every picture around the contact, which tells the attacks from one another."""
+    name = _told(events, i, fps, hand)
+    if name not in ATTACKS or close is None or close.peak is None or close.speed is None:
+        return name
+    if close.climb >= RISES and close.speed >= FAST:
+        return "flick" if name == "flick" else "topspin"
+    return name if name == "smash" else "block" if close.peak < HELD else "drive"
+
+
+def _told(events: list[Event], i: int, fps: float, hand: Swing | None) -> str:
+    """The kind that the ball and ten poses a second tell."""
     e = events[i]
     if e.kind == SERVE:
         return "serve"
