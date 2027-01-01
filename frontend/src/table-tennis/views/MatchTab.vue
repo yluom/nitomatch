@@ -1,15 +1,21 @@
 <script setup lang="ts">
-// The match: the video, the panels that follow it (LivePanel), a ribbon of every point, and the list of the points
-// to filter, watch again and correct. A correction (the winner of a point, a rally that is not a point) is computed
+// The match: which points to watch (PointPicker), the video that plays them at once, the panels that follow it (LivePanel), a
+// ribbon of every point, the video to make of those picked, and their list, to untick, watch again and correct. A correction (the winner of a point, a rally that is not a point) is computed
 // again on the server, the score that follows with it.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import CondensedMatch from '../components/CondensedMatch.vue'
+import FilmPlayer from '../components/FilmPlayer.vue'
 import GameScores from '../components/GameScores.vue'
 import LivePanel from '../components/LivePanel.vue'
-import { clock, type Match, type MatchPoint, type Settings, type Side } from '../lib/api'
-import { AFTER_S, BEFORE_S, doubtful, howKey, keyOf, pointAt } from '../lib/play'
+import PointPicker from '../components/PointPicker.vue'
+import { clock, type Job, type Match, type MatchPoint, type Settings, type Side } from '../lib/api'
+import { ANY, asksNothing, fits, type Wanted } from '../lib/pick'
+import { AFTER_S, BEFORE_S, condensedSeconds, doubtful, howKey, inPlay, keyOf, pointAt } from '../lib/play'
 
 const props = defineProps<{
+  id: string
+  job: Job
   video: string
   /** the video's time when the part analysed starts */
   offset?: number
@@ -23,13 +29,16 @@ const props = defineProps<{
 const emit = defineEmits<{
   correct: [changes: Partial<Pick<Settings, 'point_overrides' | 'game_scores'>>]
   replay: [point: number]
+  /** a video of the points that start at these times */
+  film: [starts: number[]]
+  cancel: []
 }>()
 const { t } = useI18n()
 
-const player = ref<HTMLVideoElement | null>(null)
+const player = ref<InstanceType<typeof FilmPlayer> | null>(null)
 /** read by what follows the video at every frame: held in an object, so that the page itself is not drawn again */
 const time = reactive({ now: props.at ?? 0 })
-const paused = ref(true)
+const paused = computed(() => player.value?.paused ?? true)
 const names = computed(() => props.match.names)
 const points = computed(() => props.match.points)
 const current = computed(() => pointAt(points.value, time.now))
@@ -44,8 +53,8 @@ let raf = 0
 function tick() {
   const v = player.value
   if (v) {
-    time.now = v.currentTime - (props.offset ?? 0)
-    if (!v.paused && chain.value) skipDead(v)
+    time.now = v.time() - (props.offset ?? 0)
+    if (!paused.value && chain.value) onlyPicked()
   }
   raf = requestAnimationFrame(tick)
 }
@@ -54,32 +63,49 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
 
 const RATES = [0.25, 0.5, 1, 1.5]
 const rate = ref(1)
-watch(rate, (r) => player.value && (player.value.playbackRate = r))
 
-/** the points back to back: after one, on to the next */
-const chain = ref(false)
-function skipDead(v: HTMLVideoElement) {
-  const i = pointAt(points.value, time.now)
-  const next = points.value[i + 1]
+/** without the waiting between the points: always when some are chosen */
+const skip = ref(true)
+const chain = computed(() => skip.value || !asksNothing(wanted.value))
+/** a point asked for by name is played even when it is not picked */
+const asked = ref(-1)
+/** the last point picked was played to its end: playing again starts over */
+let over = false
+const opens = (i: number) => points.value[i].t0 - BEFORE_S + 0.02 // the picture found may be just before the time asked
+const after = (i: number) => points.value.findIndex((_, k) => k > i && picked.value.has(k))
+function onlyPicked() {
+  const i = current.value
   const here = points.value[i]
-  if (next && (!here || time.now > here.t1 + AFTER_S) && time.now < next.t0 - BEFORE_S - 0.2)
-    v.currentTime = next.t0 - BEFORE_S + (props.offset ?? 0)
+  if (here && (picked.value.has(i) || i === asked.value) && inPlay(here, time.now)) {
+    over = false
+    // the next one is made ready while this one is played
+    const next = after(i)
+    if (next >= 0) player.value?.prepare(opens(next) + (props.offset ?? 0))
+    return
+  }
+  const next = after(i)
+  // too short a wait to jump over
+  if (next >= 0 && next === i + 1 && opens(next) - time.now < 1) return
+  if (next >= 0) watchPoint(next)
+  else if (over) watchPoint(after(-1))
+  else {
+    over = true
+    player.value?.pause()
+  }
 }
 function seek(time: number, play = true) {
-  const v = player.value
-  if (!v) return
-  v.currentTime = Math.max(0, time) + (props.offset ?? 0)
-  if (play) v.play().catch(() => {})
+  player.value?.goTo(Math.max(0, time) + (props.offset ?? 0), play)
 }
-const watchPoint = (p: MatchPoint) => seek(p.t0 - BEFORE_S)
+function watchPoint(i: number) {
+  if (i < 0) return
+  over = false
+  asked.value = i
+  seek(opens(i))
+}
 function step(by: number) {
-  const p = points.value[Math.min(points.value.length - 1, Math.max(0, current.value + by))]
-  if (p) watchPoint(p)
+  watchPoint(by > 0 ? after(current.value) : ([...picked.value].filter((k) => k < current.value).pop() ?? -1))
 }
 function ready() {
-  const v = player.value
-  if (!v) return
-  v.playbackRate = rate.value
   if (props.at != null) seek(props.at - 0.6)
   // a film often opens on black, or on people getting ready: shown at the first point instead
   else if (points.value.length) seek(points.value[0].t0 - BEFORE_S / 2, false)
@@ -94,18 +120,47 @@ onMounted(() => window.addEventListener('keydown', keys))
 onBeforeUnmount(() => window.removeEventListener('keydown', keys))
 
 // ---- the list --------------------------------------------------------------------------------
-const FILTERS = ['all', 'side0', 'side1', 'long', 'winner', 'check'] as const
-type Filter = (typeof FILTERS)[number]
-const filter = ref<Filter>('all')
-const keep = (p: MatchPoint, f: Filter) =>
-  f === 'all' ||
-  (f === 'side0' && p.winner === 0) ||
-  (f === 'side1' && p.winner === 1) ||
-  (f === 'long' && p.strokes >= 7) ||
-  (f === 'winner' && p.how === 'winner') ||
-  (f === 'check' && (doubtful(p) || p.missed_before > 0))
-const count = (f: Filter) => points.value.filter((p) => keep(p, f)).length
-const shown = computed(() => points.value.map((p, i) => ({ p, i })).filter(({ p }) => keep(p, filter.value)))
+const wanted = ref<Wanted>({ ...ANY })
+/** who watches, found again in the next match by their name */
+const ME = 'nitomatch.tt.me'
+const me = ref(Math.max(0, names.value.indexOf(localStorage.getItem(ME) ?? '')))
+watch(me, (k) => localStorage.setItem(ME, names.value[k]))
+/** the points unticked one by one, by the time they start at: a correction may number them again */
+const unticked = ref(new Set<number>())
+/** a choice is played at once; the point under way goes on when it is one of those asked */
+watch([wanted, me], () => {
+  unticked.value.clear()
+  if (asksNothing(wanted.value) && paused.value) return
+  const here = points.value[current.value]
+  if (picked.value.has(current.value) && inPlay(here, time.now) && time.now < here.t1) player.value?.play()
+  else watchPoint(after(-1))
+})
+function toggle(p: MatchPoint) {
+  if (!unticked.value.delete(p.t0)) unticked.value.add(p.t0)
+}
+const shown = computed(() => points.value.map((p, i) => ({ p, i })).filter(({ p }) => fits(p, wanted.value, me.value)))
+const kept = computed(() => shown.value.filter(({ p }) => !unticked.value.has(p.t0)))
+const picked = computed(() => new Set(kept.value.map(({ i }) => i)))
+const keptPoints = computed(() => kept.value.map(({ p }) => p))
+const length = computed(() => clock(Math.round(condensedSeconds(keptPoints.value, props.match.video.duration_s))))
+/** which of the points picked is under way, from 1 */
+const rank = computed(() => keptPoints.value.indexOf(points.value[current.value]) + 1)
+const STROKES = [5, 10]
+const longer = (by: number) => ({ ...wanted.value, strokes: wanted.value.strokes + by })
+const canBe = (w: Wanted) =>
+  w.strokes >= STROKES[0] && w.strokes <= STROKES[1] && points.value.some((p) => fits(p, w, me.value))
+const winners = computed((): Wanted => ({ ...wanted.value, end: wanted.value.end === 'myWinner' ? 'won' : 'myWinner' }))
+const unsure = computed(() => {
+  if (wanted.value.end === 'myWinner') return 'winner'
+  if (wanted.value.end === 'myFault') return 'fault'
+  return wanted.value.end ? 'result' : ''
+})
+const makeVideo = () =>
+  emit(
+    'film',
+    keptPoints.value.map((p) => p.t0),
+  )
+const filming = computed(() => !props.editable && !!props.job.only_condensed && !!props.job.picking)
 /** the games, for the headings of the list and the gaps of the ribbon */
 const gameNo = (p: MatchPoint) => p.score_before.games[0] + p.score_before.games[1] + 1
 const games = computed(() => {
@@ -146,113 +201,143 @@ const scoreOf = (p: MatchPoint) => `${p.score_before.points[0]} – ${p.score_be
 <template>
   <div class="match">
     <div class="stage">
-      <section class="panel film">
-        <video
-          ref="player"
-          :src="video"
-          controls
-          preload="metadata"
-          playsinline
-          @loadedmetadata="ready"
-          @play="paused = false"
-          @pause="paused = true"
-        ></video>
-        <div class="row">
-          <button
-            type="button"
-            class="btn sm"
-            :title="`${t('tt.points.prev')} (P)`"
-            :aria-label="t('tt.points.prev')"
-            @click="step(-1)"
-          >
-            ‹
-          </button>
-          <button
-            type="button"
-            class="btn sm"
-            :title="`${t('tt.points.next')} (N)`"
-            :aria-label="t('tt.points.next')"
-            @click="step(1)"
-          >
-            ›
-          </button>
-          <button
-            type="button"
-            class="btn sm"
-            :class="{ active: chain }"
-            :aria-pressed="chain"
-            :title="t('tt.points.chainHelp')"
-            @click="chain = !chain"
-          >
-            {{ t('tt.points.chain') }}
-          </button>
-          <span class="rates" role="group" :aria-label="t('tt.points.speed')">
+      <div class="stack big">
+        <section class="panel film">
+          <PointPicker v-model="wanted" v-model:me="me" :points="points" :names="names" />
+          <FilmPlayer ref="player" :src="video" :rate="rate" @ready="ready" />
+          <div class="row">
             <button
-              v-for="r in RATES"
-              :key="r"
               type="button"
               class="btn sm"
-              :class="{ active: rate === r }"
-              :aria-pressed="rate === r"
-              @click="rate = r"
+              :title="`${t('tt.points.prev')} (P)`"
+              :aria-label="t('tt.points.prev')"
+              @click="step(-1)"
             >
-              {{ r }}×
+              ‹
             </button>
-          </span>
-          <button v-if="current >= 0" type="button" class="btn sm" @click="emit('replay', current)">
-            {{ t('tt.points.replay') }}
-          </button>
-        </div>
-        <div class="ribbon">
-          <div v-for="g in games" :key="g.n" class="game" :style="{ flexGrow: g.points.length }">
-            <small>{{ t('tt.live.game', { n: g.n }) }}</small>
-            <div class="blocks">
+            <span class="rank">{{ rank || '–' }} / {{ kept.length }}</span>
+            <button
+              type="button"
+              class="btn sm"
+              :title="`${t('tt.points.next')} (N)`"
+              :aria-label="t('tt.points.next')"
+              @click="step(1)"
+            >
+              ›
+            </button>
+            <select v-model.number="rate" :aria-label="t('tt.points.speed')">
+              <option v-for="r in RATES" :key="r" :value="r">{{ r }}×</option>
+            </select>
+            <label v-if="asksNothing(wanted)" class="skip" :title="t('tt.points.chainHelp')">
+              <input v-model="skip" type="checkbox" /> {{ t('tt.points.chain') }}
+            </label>
+            <button v-if="current >= 0" type="button" class="btn sm ghost" @click="emit('replay', current)">
+              {{ t('tt.points.replay') }}
+            </button>
+          </div>
+          <div v-if="!asksNothing(wanted)" class="row">
+            <span v-if="wanted.strokes > 1" class="row" role="group" :aria-label="t('tt.pick.strokes')">
               <button
-                v-for="{ p, i } in g.points"
-                :key="p.id"
                 type="button"
-                :class="[`w${p.winner}`, { on: i === current, dim: !keep(p, filter) }]"
-                :style="{ height: `${8 + Math.min(18, p.strokes * 1.6)}px` }"
-                :title="`${clock(p.t0)} · ${scoreOf(p)} · ${t('tt.live.wins', { name: names[p.winner] })} · ${t('tt.points.strokes', { n: p.strokes }, p.strokes)}`"
-                :aria-label="`${scoreOf(p)}, ${t('tt.live.wins', { name: names[p.winner] })}`"
-                @click="watchPoint(p)"
-              ></button>
+                class="btn sm"
+                :aria-label="t('tt.pick.fewer')"
+                :disabled="!canBe(longer(-1))"
+                @click="wanted = longer(-1)"
+              >
+                −
+              </button>
+              {{ t('tt.pick.orMore', { n: wanted.strokes }) }}
+              <button
+                type="button"
+                class="btn sm"
+                :aria-label="t('tt.pick.more')"
+                :disabled="!canBe(longer(1))"
+                @click="wanted = longer(1)"
+              >
+                +
+              </button>
+            </span>
+            <label v-if="wanted.end === 'won' || wanted.end === 'myWinner'" class="skip">
+              <input type="checkbox" :checked="wanted.end === 'myWinner'" @change="wanted = winners" />
+              {{ t('tt.pick.winners') }}
+            </label>
+            <button
+              v-if="!filming && !job.picked"
+              type="button"
+              class="btn sm"
+              :disabled="!editable || !kept.length"
+              @click="makeVideo"
+            >
+              {{ t('tt.pick.make', { length }) }}
+            </button>
+          </div>
+          <small v-if="unsure" class="warn">{{ t(`tt.pick.unsure.${unsure}`) }}</small>
+          <div class="ribbon">
+            <div v-for="g in games" :key="g.n" class="game" :style="{ flexGrow: g.points.length }">
+              <small>{{ t('tt.live.game', { n: g.n }) }}</small>
+              <div class="blocks">
+                <button
+                  v-for="{ p, i } in g.points"
+                  :key="p.id"
+                  type="button"
+                  :class="[`w${p.winner}`, { on: i === current, dim: !picked.has(i) }]"
+                  :style="{ height: `${8 + Math.min(18, p.strokes * 1.6)}px` }"
+                  :title="`${clock(p.t0)} · ${scoreOf(p)} · ${t('tt.live.wins', { name: names[p.winner] })} · ${t('tt.points.strokes', { n: p.strokes }, p.strokes)}`"
+                  :aria-label="`${scoreOf(p)}, ${t('tt.live.wins', { name: names[p.winner] })}`"
+                  @click="watchPoint(i)"
+                ></button>
+              </div>
             </div>
           </div>
-        </div>
-        <small v-if="note">{{ note }}</small>
-      </section>
+          <small v-if="note">{{ note }}</small>
+        </section>
+        <CondensedMatch
+          v-if="filming || job.picked"
+          :id="id"
+          :job="job"
+          :match="match"
+          :busy="!editable"
+          :picked="keptPoints"
+          @make="makeVideo"
+          @cancel="emit('cancel')"
+        />
+      </div>
       <section class="panel"><LivePanel :match="match" :time="time" /></section>
     </div>
 
     <section class="panel">
       <header>
         <div class="stack tight">
-          <h2>{{ t('tt.points.title') }}</h2>
+          <h2>
+            {{ t('tt.points.title') }} <small>{{ kept.length }}</small>
+          </h2>
           <small>{{ t('tt.points.help') }}</small>
         </div>
         <button v-if="ignored && editable" type="button" class="btn sm ghost" @click="restore">
           {{ t('tt.points.restore', { n: ignored }, ignored) }}
         </button>
       </header>
-      <GameScores v-if="editable" :match="match" @correct="emit('correct', { game_scores: $event })" />
-      <div class="row" role="group" :aria-label="t('tt.points.filter')">
-        <button
-          v-for="f in FILTERS"
-          :key="f"
-          type="button"
-          class="btn sm"
-          :class="{ active: filter === f }"
-          :aria-pressed="filter === f"
-          @click="filter = f"
-        >
-          {{ t(`tt.points.filters.${f}`, { name: names[f === 'side1' ? 1 : 0] }) }} <small>{{ count(f) }}</small>
-        </button>
-      </div>
+      <details v-if="editable">
+        <summary>{{ t('tt.points.games.fix') }}</summary>
+        <GameScores :match="match" @correct="emit('correct', { game_scores: $event })" />
+      </details>
       <p v-if="!shown.length" class="muted">{{ t('tt.points.empty') }}</p>
       <ol ref="list" class="points">
-        <li v-for="{ p, i } in shown" :key="p.id" :data-point="i" :class="[`w${p.winner}`, { on: i === current }]">
-          <button type="button" class="go-to" @click="watchPoint(p)">
+        <li
+          v-for="{ p, i } in shown"
+          :key="p.id"
+          :data-point="i"
+          :class="[`w${p.winner}`, { on: i === current, off: !picked.has(i) }]"
+        >
+          <label class="keep" :title="t('tt.pick.keep')">
+            <input
+              type="checkbox"
+              :checked="picked.has(i)"
+              :aria-label="`${t('tt.pick.keep')}, ${clock(p.t0)}`"
+              @change="toggle(p)"
+            />
+          </label>
+          <button type="button" class="go-to" @click="watchPoint(i)">
             <span class="time">{{ clock(p.t0) }}</span>
             <span class="score">
               <small>{{ p.score_before.games[0] }}-{{ p.score_before.games[1] }}</small> {{ scoreOf(p) }}
@@ -329,16 +414,26 @@ const scoreOf = (p: MatchPoint) => `${p.score_before.points[0]} – ${p.score_be
     grid-template-columns: minmax(0, 1fr);
   }
 }
-video {
-  width: 100%;
-  max-height: 74vh;
-  border-radius: var(--radius);
-  background: #000;
+.rank {
+  min-width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
-.rates {
+.skip {
   display: inline-flex;
-  gap: 4px;
+  gap: 6px;
+  align-items: center;
+  min-height: 32px;
+  cursor: pointer;
 }
+summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+details[open] summary {
+  margin-bottom: 8px;
+}
+
 .ribbon {
   display: flex;
   gap: 14px;
@@ -402,8 +497,23 @@ video {
   padding: 8px 10px;
   display: grid;
   gap: 6px 14px;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
+}
+.points li.off {
+  opacity: 0.5;
+}
+.keep {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 32px;
+  cursor: pointer;
+}
+.keep input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
 }
 .points li.w0 {
   border-left-color: var(--side-0);
@@ -444,7 +554,7 @@ video {
   color: var(--orange);
 }
 .shots {
-  grid-column: 1;
+  grid-column: 2;
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
@@ -478,20 +588,27 @@ video {
   color: var(--orange) !important;
 }
 .fix {
-  grid-column: 2;
+  grid-column: 3;
   grid-row: 1 / span 2;
   display: flex;
   gap: 6px;
   align-items: center;
   flex-wrap: wrap;
 }
+/* a point is corrected while it is looked at: the others keep their line free */
+.points li:not(.on, :hover, :focus-within) .fix {
+  visibility: hidden;
+}
 @media (max-width: 1080px) {
   .points li {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
   }
   .fix {
-    grid-column: 1;
+    grid-column: 2;
     grid-row: auto;
+  }
+  .points li:not(.on) .fix {
+    display: none;
   }
 }
 </style>

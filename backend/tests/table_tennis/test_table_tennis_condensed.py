@@ -39,6 +39,13 @@ def test_close_points_are_not_shown_twice_and_the_video_ends_are_kept_to():
     assert condensed.spans([], 30, 3000) == []
 
 
+def test_the_picked_points_keep_their_number_and_their_score():
+    match = made_match((3, 4), (8.1, 9), (11, 12))
+    assert condensed.picked(match, [11, 8.1])["points"] == match["points"][1:]
+    assert condensed.picked(match, [8.5])["points"] == []
+    assert len(match["points"]) == 3
+
+
 def write_match(path, sound=True):
     """A video whose grey says the second it is at, and whose sound is a tone from 10 to 12 s."""
     silent = path.with_name("silent.mp4")
@@ -176,3 +183,36 @@ def test_the_job_makes_it_and_says_when_a_correction_came_since(store):
     store.draw_condensed(store.ident)
     job = ended(store)
     assert job["condensed"]["points"] == 1 and not job["condensed"]["stale"]
+
+
+@needs_ffmpeg
+def test_the_job_makes_the_picked_points_beside_the_condensed_match(store):
+    app = FastAPI()
+    app.include_router(build_router(store))
+    web, url = TestClient(app), f"/api/table-tennis/jobs/{store.ident}"
+    said = {"corners": BEHIND, "point_overrides": {}, "hud": NOTHING}
+    store.engine.run(None, store.dir(store.ident), said, None)
+    store.update(store.ident, status="done", settings=said)
+    web.post(f"{url}/condensed")
+    whole = ended(store)["condensed"]
+    assert whole["points"] == 2
+    assert web.get(f"{url}/picked").status_code == 404
+    assert web.post(f"{url}/picked", json={"starts": []}).status_code == 422
+    assert web.post(f"{url}/picked", json={"starts": [5]}).status_code == 400  # no point starts there
+    assert web.post(f"{url}/picked", json={"starts": [11]}).status_code == 200
+    job = ended(store)
+    assert job["picked"]["points"] == 1 and job["picked"]["starts"] == [11]
+    shown = seconds_shown(store.dir(store.ident) / condensed.PICKED_NAME)
+    assert len(shown) == 4 * FPS and shown.min() > 8  # the second point alone: the first ends before 7 s
+    sent = web.get(f"{url}/picked", params={"download": True})
+    assert "final-picked-points.mp4" in sent.headers["content-disposition"]
+    # the condensed match is still there, as it was
+    assert job["condensed"] == whole
+    assert len(seconds_shown(store.dir(store.ident) / condensed.NAME)) == round(8.2 * FPS)
+
+    store.correct(store.ident, {"point_overrides": {}})
+    job = ended(store)
+    assert not job["picked"]["stale"] and not job["condensed"]["stale"]  # the same results
+    store.correct(store.ident, {"point_overrides": {"11": {"ignore": True}}})
+    job = ended(store)
+    assert job["picked"]["stale"] and job["condensed"]["stale"]  # the point picked is not one any more

@@ -136,6 +136,15 @@ one. A correction or another HUD made afterwards does not change it; the page th
 point the analysis missed is not in it, and the page says how many the score tells are missing. It is kept beside the
 whole video, as `condensed.mp4`.
 
+**The points picked** (`lib/pick.ts`): above the video, the Match tab offers to watch only some points, seen from one of
+the two players: long rallies (7 strokes or more, to be moved from 5 to 10), serves of either player, points won or lost,
+faults, points to check. A choice is played as soon as it is touched, and they add up: my serves, lost. Points can be
+left out one by one from the list. The next point is made ready in a second player (`FilmPlayer.vue`), so the video goes
+from one to the other without a break. The waiting between points is skipped, unless the whole film is asked. The points
+left can be made into a video of their own, `picked-points.mp4`, drawn as the condensed match is and kept beside it; the
+next one replaces it, never the condensed match. A choice is only as good as the reading behind it: strokes and serves
+are read well, who won less so, and winners are often mistaken. The page says so when one of these is asked.
+
 ## The 3D replay
 
 Drawn in the browser from `match.json` and the players' tracks (`frontend/src/table-tennis/lib/world.ts` and `replay/`),

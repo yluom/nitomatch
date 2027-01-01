@@ -1,23 +1,32 @@
 <script setup lang="ts">
-// The condensed match, without the waiting between them: how long it will be, what may be missing from it,
-// then its progress, and the video made, to watch and to download.
+// The points without the waiting between them, all of them (the condensed match) or those of `picked`: two videos,
+// one beside the other. How long it will be, what may be missing from it, then its progress, and the video made, to
+// watch and to download.
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { api, clock, type Job, type Match } from '../lib/api'
+import { api, clock, type Job, type Match, type MatchPoint } from '../lib/api'
 import { condensedSeconds } from '../lib/play'
 
-const props = defineProps<{ id: string; job: Job; match: Match; busy: boolean }>()
+const props = defineProps<{ id: string; job: Job; match: Match; busy: boolean; picked?: MatchPoint[] }>()
 const emit = defineEmits<{ make: []; cancel: [] }>()
 const { t } = useI18n()
 
-const points = computed(() => props.match.points.length)
+const list = computed(() => props.picked ?? props.match.points)
+const points = computed(() => list.value.length)
 const whole = computed(() => props.match.video.duration_s)
-const length = computed(() => condensedSeconds(props.match.points, whole.value))
+const length = computed(() => condensedSeconds(list.value, whole.value))
 /** the points the score says were played, but that the analysis did not see */
 const missed = computed(() => props.match.points.reduce((n, p) => n + p.missed_before, 0))
-const making = computed(() => props.busy && !!props.job.only_condensed)
+const making = computed(() => props.busy && !!props.job.only_condensed && !!props.job.picking === !!props.picked)
 const percent = computed(() => Math.round((props.job.progress || 0) * 100))
-const made = computed(() => (making.value ? null : props.job.condensed))
+const kind = computed(() => (props.picked ? 'picked' : 'condensed'))
+const made = computed(() => (making.value ? null : props.job[kind.value]))
+/** the video at hand shows the points asked */
+const same = computed(() => {
+  if (!props.picked) return true
+  const starts = props.job.picked?.starts ?? []
+  return starts.length === points.value && props.picked.every((p) => starts.includes(p.t0))
+})
 const watching = ref(false)
 const megabytes = (b: number) => Math.max(1, Math.round(b / 1e6))
 </script>
@@ -25,14 +34,14 @@ const megabytes = (b: number) => Math.max(1, Math.round(b / 1e6))
 <template>
   <section class="panel">
     <div class="stack tight">
-      <h2>{{ t('tt.condensed.title') }}</h2>
-      <small>{{ t('tt.condensed.help') }}</small>
+      <h2>{{ picked ? t('tt.condensed.picked.title') : t('tt.condensed.title') }}</h2>
+      <small>{{ picked ? t('tt.condensed.picked.help') : t('tt.condensed.help') }}</small>
     </div>
     <p class="figure">
-      <b>{{ clock(length) }}</b> {{ t('tt.condensed.instead', { whole: clock(whole) }) }} ·
+      <b>{{ clock(Math.round(length)) }}</b> {{ t('tt.condensed.instead', { whole: clock(whole) }) }} ·
       {{ t('tt.job.points', { n: points }, points) }}
     </p>
-    <p class="notice warn">
+    <p v-if="!picked" class="notice warn">
       {{ t('tt.condensed.missing') }}
       <template v-if="missed">{{ t('tt.condensed.missed', { n: missed }, missed) }}</template>
     </p>
@@ -49,24 +58,27 @@ const megabytes = (b: number) => Math.max(1, Math.round(b / 1e6))
       </div>
     </template>
     <p v-if="made?.stale" class="notice warn">{{ t('tt.condensed.stale') }}</p>
+    <p v-if="made && !same" class="muted">
+      {{ t('tt.condensed.picked.other', { n: made.points, length: clock(Math.round(made.duration_s)) }, made.points) }}
+    </p>
     <div v-if="!making" class="row">
-      <a v-if="made" class="btn" :class="{ primary: !made.stale }" :href="api.downloadCondensedUrl(id)">
+      <a v-if="made" class="btn" :class="{ primary: !made.stale && same }" :href="api.downloadPointsVideoUrl(id, kind)">
         {{ t('tt.condensed.download', { mb: megabytes(made.bytes) }) }}
       </a>
       <button v-if="made" type="button" class="btn" :aria-expanded="watching" @click="watching = !watching">
         {{ watching ? t('tt.condensed.close') : t('tt.condensed.watch') }}
       </button>
       <button
-        v-if="!made || made.stale"
+        v-if="!made || made.stale || !same"
         type="button"
         class="btn primary"
         :disabled="busy || !points"
         @click="emit('make')"
       >
-        {{ made ? t('tt.condensed.again') : t('tt.condensed.make') }}
+        {{ made && same ? t('tt.condensed.again') : picked ? t('tt.condensed.picked.make') : t('tt.condensed.make') }}
       </button>
     </div>
-    <video v-if="made && watching" :src="api.condensedUrl(id, made.made_at)" controls playsinline></video>
+    <video v-if="made && watching" :src="api.pointsVideoUrl(id, kind, made.made_at)" controls playsinline></video>
   </section>
 </template>
 

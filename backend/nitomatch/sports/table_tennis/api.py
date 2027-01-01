@@ -18,6 +18,7 @@ from nitobad import service
 from nitobad.video import read_frame, read_frames
 
 from . import bundle as bundles
+from .condensed import NAME, PICKED_NAME
 from .jobs import TableTennisStore
 from .looks import Looks
 
@@ -152,6 +153,10 @@ class LentSample(SampleRequest):
 
 class RenderRequest(BaseModel):
     hud: Hud | None = None  # the one kept with the match when none is given
+
+
+class PickedRequest(BaseModel):
+    starts: list[float] = Field(min_length=1, max_length=2000)  # `t0` of each point, as match.json gives it
 
 
 class Look(BaseModel):
@@ -392,25 +397,40 @@ def build_router(store: TableTennisStore) -> APIRouter:
         except RuntimeError as exc:
             raise HTTPException(409, str(exc))
 
-    @r.post("/jobs/{job_id}/condensed")
-    def make_condensed(job_id: str) -> dict:
-        """The condensed match (condensed.py), made from the results as they stand."""
+    def make_points_video(job_id: str, starts: list[float] | None = None) -> dict:
         job_of(job_id)
         try:
-            return store.draw_condensed(job_id)
+            return store.draw_condensed(job_id, starts)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
         except RuntimeError as exc:
             raise HTTPException(409, str(exc))
 
+    def points_video(job_id: str, file: str, download: bool) -> FileResponse:
+        job = job_of(job_id)
+        path = store.dir(job_id) / file
+        if not path.exists():
+            raise HTTPException(404, "this video is not made yet")
+        name = f"{Path(job['filename']).stem}-{file}" if download else None
+        return FileResponse(path, media_type="video/mp4", filename=name)
+
+    @r.post("/jobs/{job_id}/condensed")
+    def make_condensed(job_id: str) -> dict:
+        """The condensed match (condensed.py), made from the results as they stand."""
+        return make_points_video(job_id)
+
     @r.get("/jobs/{job_id}/condensed")
     def condensed(job_id: str, download: bool = False):
-        job = job_of(job_id)
-        path = store.dir(job_id) / "condensed.mp4"
-        if not path.exists():
-            raise HTTPException(404, "no condensed match yet")
-        name = f"{Path(job['filename']).stem}-condensed.mp4" if download else None
-        return FileResponse(path, media_type="video/mp4", filename=name)
+        return points_video(job_id, NAME, download)
+
+    @r.post("/jobs/{job_id}/picked")
+    def make_picked(job_id: str, req: PickedRequest) -> dict:
+        """The video of some points alone, beside the condensed match."""
+        return make_points_video(job_id, req.starts)
+
+    @r.get("/jobs/{job_id}/picked")
+    def picked(job_id: str, download: bool = False):
+        return points_video(job_id, PICKED_NAME, download)
 
     @r.post("/jobs/{job_id}/cancel")
     def cancel(job_id: str) -> dict:
