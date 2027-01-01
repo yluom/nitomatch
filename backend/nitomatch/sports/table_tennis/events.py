@@ -14,7 +14,7 @@ import numpy as np
 
 from . import arcs as arcmod
 from . import ball as ballmod
-from . import ending, reading, ready
+from . import ending, reading, ready, verdict
 from .going import LIVELY, Going
 from .reading import BOUNCE, HIT, SERVE, SERVED, Chain, Event, Eye
 from .table import BALL_R, LENGTH, NET_Y, WIDTH
@@ -27,7 +27,6 @@ HIDING = 0.45  # of the table, for a second: a player stood in front of it, and 
 SERVE_WORTH = 0.6  # what a serve explains better than any other stroke, at least, when the players never stopped
 PACE_S = 0.55  # between two strokes, in a rally too short to tell its own
 NEXT_S = 0.6  # what is seen this long before a serve is about the next point
-ALONE, READ = 0.5, 0.2  # what the judge of the endings is worth, and the last bounce read, in log odds
 GUESSED = 0.5  # how good the events of an ending are
 HOW = {ending.BACK_NET: "net", ending.NET: "net", ending.BACK_OUT: "out", ending.OUT: "out"}
 # around the table, where a ball seen is surely ours: (metres past the end lines, past the side lines, how high)
@@ -219,6 +218,7 @@ def around(ball: list[np.ndarray], f0: int, f1: int, lo: int, hi: int, fps: floa
 def rallies(stretches: list[Stretch], zone, ball, players, cam, fps: float, reach: float) -> list[Rally]:
     """Every rally of the video, in time order. `ball`: the candidates of every frame, `zone`: where ours is seen."""
     out: list[Rally] = []
+    cases: dict[int, verdict.Case] = {}
     eye = Eye(cam)
     chains = [reading.read(s.track, players, cam, fps, reach, s.f0) for s in stretches]
     long = [(c.f0, c.f1) for of in chains for c in of if len(_strokes(c.events)) >= ready.LONG]
@@ -240,9 +240,15 @@ def rallies(stretches: list[Stretch], zone, ball, players, cam, fps: float, reac
             r.events = _until_dead(r.events)
         for r, after in zip(got, [*got[1:], None]):
             until = s.f1 / fps if after is None else after.f0 / fps - NEXT_S
-            finish(r, max(until, r.f1 / fps + 0.3), ball, s, zone, players, eye, cam, fps)
+            case = finish(r, max(until, r.f1 / fps + 0.3), ball, s, zone, players, eye, cam, fps)
+            if case is not None:
+                cases[id(r)] = case
         out += got
-    return ready.played(out, players, cam, fps)
+    out = ready.played(out, players, cam, fps)
+    ends = [(r, cases[id(r)]) for r in out if id(r) in cases]
+    for (r, case), lost in zip(ends, verdict.lost([case for _, case in ends])):
+        decide(r, case, lost, eye, fps)
+    return out
 
 
 def _same(r: Rally, c: Chain, fps: float) -> bool:
@@ -319,9 +325,10 @@ def _bridge(a: Event, b: Event, more: int = 0) -> list[Event]:
     return out
 
 
-def finish(r: Rally, until: float, ball, s: Stretch, zone, players, eye: Eye, cam, fps: float) -> None:
+def finish(r: Rally, until: float, ball, s: Stretch, zone, players, eye: Eye, cam, fps: float) -> verdict.Case | None:
     """Who served, who won, and how. The last bounce read says it by itself, but it is also the worst seen: every way
-    the point may have ended from there is tried against the ball seen until `until` (seconds)."""
+    the point may have ended from there is tried against the ball seen until `until` (seconds). Given back: what the
+    match's other rallies will help to weigh, None when there is nothing to weigh."""
     ev = r.events
     first = ev[0]
     if first.kind in (SERVE, SERVED):
@@ -331,7 +338,7 @@ def finish(r: Rally, until: float, ball, s: Stretch, zone, players, eye: Eye, ca
     if last is None:
         if first.kind == SERVE and len(ev) >= 2:
             r.winner, r.how, r.sure = 1 - first.end, "serve_fault", 0.6
-        return
+        return None
     b = ev[last]
     r.winner, r.how, r.sure = 1 - b.end, "winner", 0.6
     got = None
@@ -342,9 +349,17 @@ def finish(r: Rally, until: float, ball, s: Stretch, zone, players, eye: Eye, ca
         got = ending.judge(near, f0, a.f / fps, a.p, b.f / fps, b.p, until, players, eye, fps)
     if got is None:
         del ev[last + 1 :]
-        return
-    odds = ALONE * np.log(got.lost / (1.0 - got.lost)) + READ
-    lost = 1.0 / (1.0 + np.exp(-odds))  # by the player at the last bounce read
+        return None
+    case = verdict.case(ev, last, got, until, r.score, fps)
+    decide(r, case, case.alone(), eye, fps)
+    return case
+
+
+def decide(r: Rally, case: verdict.Case, lost: float, eye: Eye, fps: float) -> None:
+    """Writes the end of a rally: `lost`, how likely the player at its last bounce read lost the point."""
+    r.events = ev = list(case.events)
+    last, got = case.last, case.got
+    b = ev[last]
     if (lost > 0.5) != (got.lost > 0.5):
         got = got.other
     r.winner = 1 - b.end if lost > 0.5 else b.end
