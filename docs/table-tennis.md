@@ -30,7 +30,8 @@ In the app, under **Table tennis** (`/table-tennis`):
    given), the level the advice compares with, the format, and the score when the video starts.
 3. **HUD**, if you want another one than the one given: see [The video](#the-video). The analysis can be launched
    without opening this step.
-4. **Analysis**, with the time left (see [The time left](#the-time-left)), then the tabs:
+4. **Analysis**, with the time left (see [The time left](#the-time-left)), then the tabs. "Edit the players", above them,
+   changes the names, the hands, the level, the format and the score at the start, without analysing the video again:
    - **Match**: the video and, beside it, the rally as it is played (both players with their strokes and their fastest
      ball, the table that fills with the bounces, the last stroke), then the course of the score game by game, and
      every point; a click says who really won it or that it was not a point, and everything that follows is computed

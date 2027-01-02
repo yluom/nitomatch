@@ -7,6 +7,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import RoomError from '../../components/RoomError.vue'
+import MatchEditor from '../components/MatchEditor.vue'
 import '../table-tennis.css'
 import { api, type Job, type Match, type Settings } from '../lib/api'
 import type { HudOptions } from '../lib/hud'
@@ -83,6 +84,7 @@ onMounted(refresh)
 onUnmounted(() => clearTimeout(timer))
 watch(id, () => {
   match.value = null
+  editing.value = false
   loadedAt = 0
   refresh()
 })
@@ -111,6 +113,8 @@ const video = computed(() =>
 const note = computed(() =>
   !job.value?.has_output ? t('tt.points.noHud') : job.value.video_stale ? t('tt.points.stale') : undefined,
 )
+/** the players, the format and the score at the start, being changed */
+const editing = ref(false)
 const tracks = (t0: number, t1: number, every: number) => api.tracks(id.value, Math.max(0, t0), t1, every)
 </script>
 
@@ -127,13 +131,32 @@ const tracks = (t0: number, t1: number, every: number) => api.tracks(id.value, M
       <header class="spread">
         <div class="stack tight">
           <h1>{{ job.filename }}</h1>
-          <small v-if="match">
-            {{ names[0] }} – {{ names[1] }} · {{ match.score.text }} ·
-            {{ t('tt.job.points', { n: match.points.length }, match.points.length) }}
-          </small>
+          <div v-if="match" class="row">
+            <small>
+              <b>{{ names[0] }} – {{ names[1] }}</b> · {{ match.score.text }} ·
+              {{ t('tt.job.points', { n: match.points.length }, match.points.length) }}
+            </small>
+            <button
+              type="button"
+              class="btn sm"
+              :class="{ active: editing }"
+              :aria-expanded="editing"
+              @click="editing = !editing"
+            >
+              ✎ {{ t('tt.job.edit') }}
+            </button>
+          </div>
         </div>
         <span class="badge" :class="job.status">{{ t(`tt.status.${job.status}`) }}</span>
       </header>
+
+      <MatchEditor
+        v-if="match && editing"
+        :settings="match.settings"
+        :busy="running"
+        @correct="correct"
+        @close="editing = false"
+      />
 
       <section v-if="running && !match" class="panel">
         <div class="spread">
@@ -201,7 +224,6 @@ const tracks = (t0: number, t1: number, every: number) => api.tracks(id.value, M
           :job="job"
           :match="match"
           :busy="running"
-          @correct="correct"
           @redraw="redraw"
           @condensed="condensed"
           @cancel="cancel"

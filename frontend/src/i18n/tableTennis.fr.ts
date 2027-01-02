@@ -210,6 +210,9 @@ export default {
   job: {
     setup: 'Préparation',
     points: 'aucun point | 1 point | {n} points',
+    edit: 'Modifier les joueurs',
+    save: 'Enregistrer',
+    editHelp: 'L’analyse n’est pas relancée et tes corrections de points restent.',
     left: 'Encore {time} environ',
     leftAtLeast: 'Encore {time} au moins',
     leftSoon: 'Encore moins d’une minute',
@@ -455,8 +458,6 @@ export default {
   export: {
     redraw: 'Redessiner la vidéo avec ce HUD',
     redrawHelp: 'Quelques minutes : la vidéo est écrite de nouveau, avec tes corrections. L’analyse n’est pas refaite.',
-    match: 'Le match',
-    save: 'Enregistrer',
     files: 'Fichiers',
     downloadVideo: 'Télécharger la vidéo',
     downloadMatch: 'Télécharger match.json',
