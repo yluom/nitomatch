@@ -39,6 +39,7 @@ from nitobad.video import iter_frames, prefetch, probe
 from . import ball as ballmod
 from .cores import every_core
 from .glare import Surface
+from .people import People, worth_it
 from .poses import Poses
 from .steady import STILL_PX, Shake, Steady, shift
 from .streaks import Streaks, merge
@@ -127,7 +128,7 @@ def detect_video(video: Path, cam, corners, reference: np.ndarray, out_dir: Path
                 return Seen(fps, n, W, H, ball, z["read"], z["cuts"], shake, kept["people"], kept["frames"])
     started, busy = time.time(), others()
     run = _Reading(cam, corners, reference, fps, n)
-    with every_core():  # once the models are loaded: Ultralytics is imported with them
+    with closing(run.players), every_core():  # once the models are loaded: Ultralytics is imported with them
         run.go(video, progress)
     seen = run.result()
     with whole(ball_cache) as new:
@@ -183,7 +184,7 @@ class _Reading:
         self.scan_eye = Steady(reference, corners)
         self.eye = copy.copy(self.scan_eye)
         self.det = ballmod.BallDetector()
-        self.pose = Poses()
+        self.players = People(Poses, settings.batch_size, reference.shape, PEOPLE_IMGSZ, worth_it(n / fps))
         self.still = STILL_PX * self.H / 1080
         self.frames: dict[int, np.ndarray] = {}
         self.turn: dict[int, np.ndarray | None] = {}  # frame -> homography (None: another view)
@@ -193,8 +194,6 @@ class _Reading:
         self.cands = [np.zeros((0, 3), np.float32) for _ in range(n)]
         self.read = np.zeros(n, bool)
         self.to_cur = np.full((n, 3, 3), np.nan)
-        self.people: list[list[Detection]] = []
-        self.people_frames: list[int] = []
         self.moved = False
         room = ball_window(cam, self.W, self.H)  # what one picture shows of it
         self.sizes = [s for s in SMALL if s[0] <= room.w and s[1] <= room.h]
@@ -242,6 +241,7 @@ class _Reading:
             self._look(g)
         self._settle(decided, f + 1)
         self._find_people(True)
+        self.people_frames, self.people = self.players.result()
         self.frames.clear()
         took = time.time() - t0
         print(f"[table tennis] detection: {f + 1} frames, {int(self.read.sum())} read one by one, in {took:.0f}s")
@@ -450,9 +450,7 @@ class _Reading:
         size = settings.batch_size
         while len(self.wait_people) >= size or (last and self.wait_people):
             part, self.wait_people = self.wait_people[:size], self.wait_people[size:]
-            for (f, _), dets in zip(part, self.pose.detect([im for _, im in part], PEOPLE_IMGSZ)):
-                self.people.append(dets)
-                self.people_frames.append(f)
+            self.players.ask(part)
 
     # ---------------------------------------------------------- the end
     def result(self) -> Seen:
