@@ -31,6 +31,8 @@ type Tab = (typeof TABS)[number]
 const tab = computed<Tab>(() => (TABS.includes(route.params.tab as Tab) ? (route.params.tab as Tab) : 'match'))
 let timer: number | undefined
 let loadedAt = 0
+/** which drawing of the whole video is played */
+const version = ref(0)
 
 async function refresh() {
   try {
@@ -41,6 +43,8 @@ async function refresh() {
     if (j.status === 'done' && (stamp !== loadedAt || !match.value)) {
       match.value = await api.match(id.value)
       loadedAt = stamp
+      // a video made of the points leaves the whole one as it was: the page goes on playing it
+      if (!j.only_condensed || !version.value) version.value = Math.round(stamp)
     }
   } catch (e) {
     error.value = (e as Error).message
@@ -75,6 +79,14 @@ async function condensed() {
     alert((e as Error).message)
   }
 }
+async function film(starts: number[]) {
+  try {
+    job.value = await api.makePicked(id.value, starts)
+    refresh()
+  } catch (e) {
+    alert((e as Error).message)
+  }
+}
 async function cancel() {
   job.value = await api.cancel(id.value).catch(() => job.value)
   refresh()
@@ -84,6 +96,7 @@ onUnmounted(() => clearTimeout(timer))
 watch(id, () => {
   match.value = null
   loadedAt = 0
+  version.value = 0
   refresh()
 })
 
@@ -104,7 +117,6 @@ watch(tab, (k) => {
 })
 
 const names = computed(() => match.value?.names || ['A', 'B'])
-const version = computed(() => Math.round(job.value?.finished_at || 0))
 const video = computed(() =>
   job.value?.has_output ? api.videoUrl(id.value, version.value) : api.analysedUrl(id.value),
 )
@@ -164,7 +176,11 @@ const tracks = (t0: number, t1: number, every: number) => api.tracks(id.value, M
       </section>
 
       <template v-if="match">
-        <p v-if="running && !(job.only_condensed && tab === 'export')" class="notice" role="status">
+        <p
+          v-if="running && !(job.only_condensed && tab === (job.picking ? 'match' : 'export'))"
+          class="notice"
+          role="status"
+        >
           {{ job.only_condensed ? t('tt.condensed.making') : t('tt.job.updating') }}
         </p>
         <p v-if="job.correct_error" class="error-box">{{ job.correct_error }}</p>
@@ -182,6 +198,8 @@ const tracks = (t0: number, t1: number, every: number) => api.tracks(id.value, M
         </nav>
         <MatchTab
           v-if="tab === 'match'"
+          :id="id"
+          :job="job"
           :video="video"
           :match="match"
           :editable="!running"
@@ -189,6 +207,8 @@ const tracks = (t0: number, t1: number, every: number) => api.tracks(id.value, M
           :at="at"
           @correct="correct"
           @replay="replay"
+          @film="film"
+          @cancel="cancel"
         />
         <StatsTab v-else-if="tab === 'stats'" :match="match" @watch="watchAt" />
         <PlacementTab v-else-if="tab === 'placement'" :match="match" @watch="watchAt" />

@@ -80,12 +80,16 @@ export interface Job {
   correct_error?: string | null
   /** the run under way, or the last one, is the condensed match */
   only_condensed?: boolean
+  /** when the points of that run start; null: it is the condensed match */
+  picking?: number[] | null
   condensed?: Condensed | null
+  /** the video of the points picked on the match's page */
+  picked?: (Condensed & { starts: number[] }) | null
   created_at: number
   finished_at?: number
 }
 
-/** the condensed match, as it was made; `stale`: the results or the HUD changed since */
+/** the condensed match, or the video of the points picked, as it was made; `stale`: the results or the HUD changed since */
 export interface Condensed {
   points: number
   duration_s: number
@@ -371,6 +375,8 @@ export const api = {
   redraw: (id: string, hud: HudOptions) => post(`${BASE}/jobs/${id}/render`, { hud }).then((r) => json<Job>(r)),
   /** the condensed match, made from the results as they stand */
   makeCondensed: (id: string) => post(`${BASE}/jobs/${id}/condensed`, {}).then((r) => json<Job>(r)),
+  /** the points that start at these times, in a video of their own */
+  makePicked: (id: string, starts: number[]) => post(`${BASE}/jobs/${id}/picked`, { starts }).then((r) => json<Job>(r)),
   match: (id: string) => fetch(`${BASE}/jobs/${id}/match.json`).then((r) => json<Match>(r)),
   tracks: (id: string, t0: number, t1: number, every = 1) =>
     fetch(`${BASE}/jobs/${id}/tracks?t0=${t0.toFixed(2)}&t1=${t1.toFixed(2)}&every=${every}`).then((r) =>
@@ -394,8 +400,9 @@ export const api = {
   videoUrl: (id: string, v?: number) => `${BASE}/jobs/${id}/video${v ? `?v=${v}` : ''}`,
   analysedUrl: (id: string) => `${BASE}/jobs/${id}/analysed`,
   downloadUrl: (id: string) => `${BASE}/jobs/${id}/video?download=true`,
-  condensedUrl: (id: string, v: number) => `${BASE}/jobs/${id}/condensed?v=${Math.round(v)}`,
-  downloadCondensedUrl: (id: string) => `${BASE}/jobs/${id}/condensed?download=true`,
+  pointsVideoUrl: (id: string, kind: 'condensed' | 'picked', v: number) =>
+    `${BASE}/jobs/${id}/${kind}?v=${Math.round(v)}`,
+  downloadPointsVideoUrl: (id: string, kind: 'condensed' | 'picked') => `${BASE}/jobs/${id}/${kind}?download=true`,
   matchUrl: (id: string) => `${BASE}/jobs/${id}/match.json?download=true`,
   upload: (file: File, onProgress: (f: number) => void) => sendVideo<Job>(`${BASE}/jobs`, file, onProgress, NO_ANSWER),
 }

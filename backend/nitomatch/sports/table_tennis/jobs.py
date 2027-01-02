@@ -49,12 +49,12 @@ class TableTennisEngine(Engine):
         finally:
             self.pace.end(done)
 
-    def condensed(self, video: Path, out_dir: Path, settings: dict, match: dict, progress) -> dict:
+    def condensed(self, video: Path, out_dir: Path, settings: dict, match: dict, progress, name: str) -> dict:
         from . import condensed
         from .analyse import TableTennisSettings, part_analysed
 
         part, _ = part_analysed(video, out_dir, TableTennisSettings.from_dict(settings), progress)
-        return condensed.render(part, out_dir, match, settings.get("hud"), progress)
+        return condensed.render(part, out_dir, match, settings.get("hud"), progress, name)
 
 
 class TableTennisStore(JobStore):
@@ -104,9 +104,9 @@ class TableTennisStore(JobStore):
             super().enqueue(job_id, settings, render, redraw)
             return self.update(job_id, only_condensed=only_condensed)
 
-    def draw_condensed(self, job_id: str) -> dict:
+    def draw_condensed(self, job_id: str, starts: list[float] | None = None) -> dict:
         """The condensed match (condensed.py), from the results as they stand; they and the whole video
-        are left as they are."""
+        are left as they are. With `starts`, when points start: the video of these points alone, kept beside it."""
         from . import condensed
 
         with self.lock:
@@ -114,26 +114,34 @@ class TableTennisStore(JobStore):
             if job["status"] != "done" or not job.get("settings"):
                 raise RuntimeError("the analysis is not finished: no video to draw yet")
             match = self._match(job_id)
+            if starts is not None:
+                match = condensed.picked(match, starts)
             if not match["points"]:
                 raise ValueError("no point to show")
             room.check(self.root, room.analysis_bytes(job["meta"], None, condensed.seconds(match), False))
+            self.update(job_id, picking=starts)
             return self.enqueue(job_id, job["settings"], render=False, only_condensed=True)
 
     def _match(self, job_id: str) -> dict:
         return json.loads((self.dir(job_id) / "match.json").read_text(encoding="utf-8"))
 
     def _run(self, job_id: str, settings: dict, progress, render: bool) -> None:
+        from .condensed import NAME, PICKED_NAME, picked, stamp
+
         job = self.get(job_id)
         if job.get("only_condensed"):
-            made = self.engine.condensed(
-                self.video_path(job_id), self.dir(job_id), settings, self._match(job_id), progress
-            )
-            self.update(job_id, condensed={**made, "made_at": time.time(), "stale": False})
+            match, starts = self._match(job_id), job.get("picking")
+            kind, name, said = "condensed", NAME, {}
+            if starts is not None:
+                match = picked(match, starts)
+                kind, name, said = "picked", PICKED_NAME, {"starts": [p["t0"] for p in match["points"]]}
+            made = self.engine.condensed(self.video_path(job_id), self.dir(job_id), settings, match, progress, name)
+            self.update(job_id, **{kind: {**made, **said, "made_at": time.time(), "stale": False}})
             return
         super()._run(job_id, settings, progress, render)
-        if job.get("condensed"):
-            from .condensed import stamp
-
-            kept = job["condensed"]
-            stale = stamp(self._match(job_id)) != kept["stamp"]
-            self.update(job_id, condensed={**kept, "stale": stale})
+        for kind in ("condensed", "picked"):
+            if kept := job.get(kind):
+                match = self._match(job_id)
+                if kind == "picked":
+                    match = picked(match, kept["starts"])
+                self.update(job_id, **{kind: {**kept, "stale": stamp(match) != kept["stamp"]}})
