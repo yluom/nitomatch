@@ -57,11 +57,14 @@ export function toSaid(form: MatchForm): Said {
   }
 }
 
-/** the form of an analysed match, said again. The final scores given for its games hold for the format and the start
- *  they were given with. */
+/** what the form of an analysed match changes in its settings. The final scores given for its games hold for the format
+ *  and the start they were given with. */
 export function toSaidAgain(form: MatchForm, settings: Settings): Partial<Settings> {
   const said = toSaid(form)
   const before = toSaid(toForm(settings))
-  const same = JSON.stringify([said.points, said.score_start]) === JSON.stringify([before.points, before.score_start])
-  return same ? said : { ...said, game_scores: [] }
+  const changed = (Object.keys(said) as (keyof Said)[]).filter(
+    (k) => JSON.stringify(said[k]) !== JSON.stringify(before[k]),
+  )
+  const changes: Partial<Settings> = Object.fromEntries(changed.map((k) => [k, said[k]]))
+  return changes.points || changes.score_start ? { ...changes, game_scores: [] } : changes
 }

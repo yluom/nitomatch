@@ -210,6 +210,9 @@ export default {
   job: {
     setup: 'Set-up',
     points: 'no point | 1 point | {n} points',
+    edit: 'Edit the players',
+    save: 'Save',
+    editHelp: 'The analysis is not run again, and your corrections of points stay.',
     left: 'About {time} left',
     leftAtLeast: 'At least {time} left',
     leftSoon: 'Less than a minute left',
@@ -453,8 +456,6 @@ export default {
   export: {
     redraw: 'Draw the video again with this HUD',
     redrawHelp: 'A few minutes: the video is written again, with your corrections. The analysis is not run again.',
-    match: 'The match',
-    save: 'Save',
     files: 'Files',
     downloadVideo: 'Download the video',
     downloadMatch: 'Download match.json',
