@@ -17,10 +17,11 @@ the pose detector, the video reader and writer, the job queue of `nitobad/jobs.p
 In the app, under **Table tennis** (`/table-tennis`):
 
 1. **Send a video.** A camera on a stand, a little high (1.80 m or more, so that the top of the table is seen on both
-   sides of the net), behind one player and a little to the side, or on the side of the table. If there is a
+   sides of the net), 4 m from the corner of the table and at 45 degrees, on the forehand side of a right-hander, or on
+   the side of the table: see [Where to put the camera](#where-to-put-the-camera). If there is a
    score board, keep it in the picture, easy to read: it helps to tell who won each point. The analysis works without
    one too. Both players in the
-   picture, 50-60 frames a second if possible: at 30, a fast ball is a smear and crosses the table in five pictures.
+   picture, in 1080p, at 30 to 60 frames a second, with plenty of light: see the same section.
 2. **Prepare.** The table is looked for by itself, and shown large with its outline and how sure the app is of it: say
    yes, or drag a corner that is off. When no table is found surely enough, or if you would rather, click its four
    corners on a picture of the video, in any order: they are put on its white border. The two ends are named on the
@@ -233,6 +234,36 @@ mostly left to be clicked.
 On a Mac (Apple GPU) a picture takes about a second and a half. `python -m
 nitomatch.sports.table_tennis.find_table_check` measures the photos again, and a sheet with a `table` measures it on a
 match ([Measuring a change](#measuring-a-change)).
+
+## Where to put the camera
+
+"How to film", on the home page, draws it: the place is in `frontend/src/table-tennis/lib/film.ts`, and what a camera
+sees from there, or from a bad place, is worked out by the same file.
+
+Nobody filmed one match from several places, so the place was worked out too: a camera 5.5 m from the middle of the
+table and 1.80 m high, the nearer player standing where they stood for 2,804 strokes of 23 club matches between
+right-handers, a body taken as a cylinder of 25 cm in radius and 1.60 m high, the score board beside the net, parallel
+to the table and 1.1 to 1.5 m from its sideline, and the picture (1920 x 1080) framed on both players.
+
+| Camera | Table hidden by the nearer player | Strokes with the board hidden | 10 cm along the far half |
+|---|---|---|---|
+| Right behind the player | 34 % | 3 to 13 % | 3 px |
+| On the forehand diagonal (29 degrees off the axis) | 1 % | 30 to 53 % | 8 px |
+| **45 degrees from the forehand corner (40 off the axis)** | **0.3 %** | **2 to 6 %** | **11 px** |
+| Side of the table | 0 % | 0 % | 26 px |
+
+The side is better still on paper. The place advised is the nearest to it that was tried on many matches: the 23 were
+filmed 22 to 42 degrees off the axis. Height counts for the far half, which the net hides in part: its first 1.43 m seen
+from right behind at 1.50 m high, 0.95 m at 1.80 m, 0.65 m at 2.20 m. Between two left-handers everything is the other
+way round.
+
+**1080p is enough**: the analysis never reads more than 1080 lines (`work_scale`).
+
+**Reading 60 frames a second was no better than 30**: three matches filmed at 60 (190 points) were analysed as they were
+and with every other picture left out. The right winner was found for 76 % of the points at 60 and 80 % at 30 (a
+difference of 3.9, 95 % interval 0.4 to 7.4), and 60 took 1.8 times as long. The code was tuned on videos at 30, which
+may be why. At 15 it no longer works. The pictures kept had the short exposure of a video at 60: a camera set to 30 may
+expose each for longer and blur the ball more, which was not measured. Hence plenty of light, whatever the rate.
 
 ## What was measured
 

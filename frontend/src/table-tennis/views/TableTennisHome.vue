@@ -8,6 +8,7 @@ import '../table-tennis.css'
 import { api, clock, type Job } from '../lib/api'
 import { timeLeft } from '../lib/left'
 import SportSwitch from '../../components/SportSwitch.vue'
+import FilmGuide from '../components/FilmGuide.vue'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -16,6 +17,7 @@ const error = ref('')
 const sendError = ref('') // kept apart: a refresh of the list does not clear it
 const sending = ref<number | null>(null)
 const input = ref<HTMLInputElement | null>(null)
+const guide = ref<InstanceType<typeof FilmGuide> | null>(null)
 let timer: number | undefined
 
 async function refresh() {
@@ -62,7 +64,6 @@ function open(job: Job) {
 
 onMounted(refresh)
 onUnmounted(() => clearTimeout(timer))
-const FILM = ['high', 'place', 'whole', 'board', 'fixed', 'fps']
 </script>
 
 <template>
@@ -90,6 +91,9 @@ const FILM = ['high', 'place', 'whole', 'board', 'fixed', 'fps']
             @change="send"
           />
         </label>
+        <button class="btn ghost" @click="guide?.$el.scrollIntoView({ behavior: 'smooth' })">
+          {{ t('tt.home.filmLink') }}
+        </button>
       </div>
     </section>
 
@@ -101,9 +105,6 @@ const FILM = ['high', 'place', 'whole', 'board', 'fixed', 'fps']
       <div v-else-if="!jobs.length" class="panel empty">
         <b>{{ t('tt.home.empty') }}</b>
         <small>{{ t('tt.home.emptyHelp') }}</small>
-        <ul>
-          <li v-for="k in FILM" :key="k">{{ t(`tt.film.${k}`) }}</li>
-        </ul>
       </div>
       <div v-else class="cards">
         <article
@@ -137,12 +138,7 @@ const FILM = ['high', 'place', 'whole', 'board', 'fixed', 'fps']
       </div>
     </section>
 
-    <section class="panel">
-      <h2>{{ t('tt.home.filmTitle') }}</h2>
-      <ul class="muted">
-        <li v-for="k in FILM" :key="k">{{ t(`tt.film.${k}`) }}</li>
-      </ul>
-    </section>
+    <FilmGuide ref="guide" />
   </main>
 </template>
 
@@ -190,11 +186,7 @@ const FILM = ['high', 'place', 'whole', 'board', 'fixed', 'fps']
   background: var(--accent);
   transition: width 0.4s;
 }
-.empty ul,
-.panel ul {
-  margin: 0;
-  padding-left: 18px;
-  display: grid;
-  gap: 4px;
+.actions {
+  justify-content: center;
 }
 </style>
